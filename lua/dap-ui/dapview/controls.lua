@@ -77,7 +77,7 @@ end
 
 --- 纯函数：算浮窗相对编辑器的位置。
 --- 优先放到面板窗口外、紧挨面板边框：右侧 -> 左侧 -> 上方 -> 下方 -> 面板内右上角。
-function M.place(editor_w, editor_h, panel_row, panel_col, panel_w, panel_h, shape, right_sidebar)
+function M.place(editor_w, editor_h, panel_row, panel_col, panel_w, panel_h, shape, right_sidebar, winbar_h)
 	local ew = editor_w or (panel_col + panel_w)
 	local eh = editor_h or (panel_row + panel_h)
 	local w, h = shape.width, shape.height
@@ -86,18 +86,28 @@ function M.place(editor_w, editor_h, panel_row, panel_col, panel_w, panel_h, sha
 	if right_col < 0 then
 		right_col = 0
 	end
+	-- 顶部起始行：错开 winbar（面板/邻窗的 winbar 都占各自窗口的第 1 行）
+	local top = panel_row + (winbar_h or 0)
 	-- 右侧有侧边栏：贴面板右内沿，不覆盖侧边栏
 	if right_sidebar then
 		if right_col < panel_col then
 			right_col = panel_col
 		end
-		return panel_row, right_col
+		-- 保持在面板内容区内（不压到底部）
+		local max_top = panel_row + panel_h - h
+		if top > max_top then
+			top = max_top
+		end
+		if top < panel_row then
+			top = panel_row
+		end
+		return top, right_col
 	end
 	if right_space >= w then
-		return panel_row, panel_col + panel_w
+		return top, panel_col + panel_w
 	end
 	if panel_col >= w then
-		return panel_row, panel_col - w
+		return top, panel_col - w
 	end
 	if panel_row - h >= 0 then
 		return panel_row - h, right_col
@@ -105,10 +115,17 @@ function M.place(editor_w, editor_h, panel_row, panel_col, panel_w, panel_h, sha
 	if panel_row + panel_h + h <= eh then
 		return panel_row + panel_h, right_col
 	end
+	local max_top = panel_row + panel_h - h
+	if top > max_top then
+		top = max_top
+	end
+	if top < panel_row then
+		top = panel_row
+	end
 	if right_col < panel_col then
 		right_col = panel_col
 	end
-	return panel_row, right_col
+	return top, right_col
 end
 
 function M.set_handler(fn)
@@ -212,6 +229,11 @@ function M.update(opts)
 	local prow, pcol = ppos[1], ppos[2]
 	local pwidth = vim.api.nvim_win_get_width(panel)
 	local pheight = vim.api.nvim_win_get_height(panel)
+	local winbar_h = 0
+	if vim.wo[panel].winbar and vim.wo[panel].winbar ~= "" then
+		winbar_h = 1
+	end
+	local content_h = math.max(1, pheight - winbar_h)
 	local right_sidebar = false
 	for _, w in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
 		if w ~= panel and vim.api.nvim_win_is_valid(w) then
@@ -225,12 +247,12 @@ function M.update(opts)
 			end
 		end
 	end
-	local shape = M.layout(editor_w, editor_h, pwidth, pheight, #items, right_sidebar)
+	local shape = M.layout(editor_w, editor_h, pwidth, content_h, #items, right_sidebar)
 	if not shape then
 		close_win()
 		return
 	end
-	local row, col = M.place(editor_w, editor_h, prow, pcol, pwidth, pheight, shape, right_sidebar)
+	local row, col = M.place(editor_w, editor_h, prow, pcol, pwidth, pheight, shape, right_sidebar, winbar_h)
 
 	local vertical = shape.orientation == "vertical"
 	local top_pad = vertical and 1 or 0

@@ -96,6 +96,13 @@ describe("dapview", function()
 		local r5, c5 = controls.place(160, 40, 0, 0, 80, 30, side, true)
 		assert_eq(0, r5)
 		assert_eq(75, c5)
+		-- 错开 winbar：放置在面板内容区时下移 winbar 高度
+		local r6, c6 = controls.place(160, 40, 0, 0, 80, 30, side, true, 1)
+		assert_eq(1, r6)
+		assert_eq(75, c6)
+		local r7, c7 = controls.place(120, 40, 5, 0, 120, 34, wide, false, 1)
+		assert_eq(4, r7)
+		assert_eq(95, c7)
 	end)
 
 	it("separators 与 controls 的位置", function()
