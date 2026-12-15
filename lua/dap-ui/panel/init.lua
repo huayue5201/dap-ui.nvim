@@ -1008,6 +1008,9 @@ M.TITLES = TITLES
 -- 兼容门面：`dap-ui.setup({ layout = "dapview" })` 时，旧代码（或第三方）仍会
 -- `require("dap-ui.panel")` 调 open/focus/model；这里把调用转给 dapview，
 -- 否则 panel 自己的 view 是 nil，会报 "attempt to index upvalue 'view'"。
+--- dock 窗口焦点循环（dapview 委托实现；旧 panel 布局为空操作）。
+function M.focus_offset() end
+
 M._delegate = nil
 for _, name in ipairs({
 	"is_open",
@@ -1050,6 +1053,7 @@ for _, name in ipairs({
 	"read_memory",
 	"open_file",
 	"windows",
+	"focus_offset",
 }) do
 	local orig = M[name]
 	if type(orig) == "function" then

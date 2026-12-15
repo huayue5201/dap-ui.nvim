@@ -619,6 +619,12 @@ function M.dispatch(fargs, raw)
 		memory = function()
 			M.memory(rest)
 		end,
+		["focus-next"] = function()
+			require("dap-ui.panel").focus_offset(1)
+		end,
+		["focus-prev"] = function()
+			require("dap-ui.panel").focus_offset(-1)
+		end,
 		discover = function()
 			local report, err = u.load_launch_json()
 			notify(
@@ -843,6 +849,8 @@ local COMPLETIONS = {
 	"goto",
 	"completions",
 	"console-win",
+	"focus-next",
+	"focus-prev",
 	"frame",
 	"toggle-breakpoint",
 	"breakpoint",

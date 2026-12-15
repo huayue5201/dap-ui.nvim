@@ -141,6 +141,8 @@ local DEFAULT_KEYMAPS = {
 		prev_view = { "[v", "<" },
 		jump_to_first = "[V",
 		jump_to_last = "]V",
+		focus_next = "]w",
+		focus_prev = "[w",
 		help = "g?",
 	},
 }
@@ -1993,6 +1995,16 @@ local function attach_switch_keys(buf)
 			M.switch_section(list[#list].name)
 		end
 	end, "dap-view: last view")
+	if cfg.keymaps.base.focus_next then
+		map(buf, "n", cfg.keymaps.base.focus_next, function()
+			M.focus_offset(1)
+		end, "dap-view: next window")
+	end
+	if cfg.keymaps.base.focus_prev then
+		map(buf, "n", cfg.keymaps.base.focus_prev, function()
+			M.focus_offset(-1)
+		end, "dap-view: previous window")
+	end
 	map(buf, "n", cfg.keymaps.base.help, show_help, "dap-view: help")
 	map(buf, "n", "q", function()
 		M.close()
@@ -2402,6 +2414,28 @@ function M.focus(target)
 	if v and v.win and vim.api.nvim_win_is_valid(v.win) then
 		vim.api.nvim_set_current_win(v.win)
 	end
+end
+
+--- 在多个 dock 窗口之间循环聚焦（delta=1 下一个，-1 上一个）。
+function M.focus_offset(delta)
+	local open = open_views()
+	if #open == 0 then
+		return
+	end
+	local cur = current_view()
+	local idx = 1
+	for i, v in ipairs(open) do
+		if v == cur then
+			idx = i
+			break
+		end
+	end
+	local n = #open
+	local target = open[((idx - 1 + (delta or 1)) % n) + 1]
+	if target and target.win and vim.api.nvim_win_is_valid(target.win) then
+		vim.api.nvim_set_current_win(target.win)
+	end
+	return target and target.win
 end
 
 function M.close()
