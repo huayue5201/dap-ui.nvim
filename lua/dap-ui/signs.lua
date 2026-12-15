@@ -227,6 +227,7 @@ function M.apply(list)
 				sign_hl_group = row.hl,
 				priority = row.priority,
 				line_hl_group = line_hl and line_hl.hl or nil,
+				hl_eol = line_hl ~= nil,
 				virt_text = virt_text,
 				virt_text_pos = virt_text and "eol" or nil,
 			})

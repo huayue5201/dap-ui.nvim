@@ -1067,7 +1067,7 @@ local function render_threads()
 						end
 						hls[#hls + 1] = { fidx, pend, pend + 1 + #lnum, "DapViewLineNumber" }
 						if selected then
-							add_extmark(fidx, { line_hl_group = "DapViewFrameCurrent" })
+							add_extmark(fidx, { line_hl_group = "DapViewFrameCurrent", hl_eol = true })
 						end
 						state.rows[fidx + 1] = { kind = "frame", frame = f, thread_id = t.id }
 					end
@@ -1612,6 +1612,34 @@ local function at_line(idx)
 	return state.rows[idx + 1]
 end
 
+local function load_file_buf(path)
+	local bufnr = vim.fn.bufnr(path)
+	if bufnr == -1 then
+		bufnr = vim.fn.bufadd(path)
+	end
+	if bufnr ~= -1 and not vim.api.nvim_buf_is_loaded(bufnr) then
+		pcall(vim.fn.bufload, bufnr)
+	end
+	return bufnr
+end
+
+local function show_file_in_win(win, path, line)
+	local bufnr = load_file_buf(path)
+	local ok = pcall(vim.api.nvim_win_call, win, function()
+		if bufnr == -1 or vim.api.nvim_win_get_buf(win) ~= bufnr then
+			local set_ok = bufnr ~= -1 and pcall(vim.api.nvim_win_set_buf, win, bufnr)
+			if not set_ok then
+				-- 缓冲区有未保存修改等情况下退回 :edit（正常路径不会走到）
+				vim.cmd("edit " .. vim.fn.fnameescape(path))
+			end
+		end
+		if line then
+			pcall(vim.api.nvim_win_set_cursor, 0, { line, 0 })
+		end
+	end)
+	return ok
+end
+
 local function open_file(path, line)
 	if not path or path == "" then
 		return false
@@ -1624,22 +1652,12 @@ local function open_file(path, line)
 	end
 	for _, w in ipairs(vim.api.nvim_list_wins()) do
 		if not view_for_win(w) and vim.api.nvim_win_is_valid(w) then
-			local ok = pcall(vim.api.nvim_win_call, w, function()
-				vim.cmd("edit " .. vim.fn.fnameescape(path))
-				if line then
-					pcall(vim.api.nvim_win_set_cursor, 0, { line, 0 })
-				end
-			end)
-			if ok then
+			if show_file_in_win(w, path, line) then
 				return true
 			end
 		end
 	end
-	local ok = pcall(vim.cmd, "edit " .. vim.fn.fnameescape(path))
-	if ok and line then
-		pcall(vim.api.nvim_win_set_cursor, 0, { line, 0 })
-	end
-	return ok
+	return show_file_in_win(vim.api.nvim_get_current_win(), path, line)
 end
 
 local function is_float_win(w)
@@ -1665,12 +1683,7 @@ local function jump_to_frame(row)
 	if src.path then
 		local win = jump_to_source_window()
 		if win then
-			pcall(vim.api.nvim_win_call, win, function()
-				vim.cmd("edit " .. vim.fn.fnameescape(src.path))
-				if row.frame.line then
-					pcall(vim.api.nvim_win_set_cursor, 0, { row.frame.line, 0 })
-				end
-			end)
+			show_file_in_win(win, src.path, row.frame.line)
 		end
 	end
 	M.render()

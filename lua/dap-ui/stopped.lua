@@ -111,7 +111,7 @@ function M.show(frame, show_opts)
 	if o.highlight == false or (o.highlight == nil and o.ui_highlight == false) then
 		group = nil
 	end
-	local mark = { priority = tonumber(o.priority) or 200 }
+	local mark = { priority = tonumber(o.priority) or 200, hl_eol = true }
 	if group then
 		mark.line_hl_group = group
 	end
