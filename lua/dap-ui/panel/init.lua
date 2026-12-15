@@ -337,6 +337,10 @@ local function handle_row(row)
 		if not open_file(row.path, 1) then
 			vim.notify("dap-ui: cannot open " .. tostring(row.path), vim.log.levels.WARN)
 		end
+	elseif row.kind == "breakpoint_instance" then
+		if row.path then
+			open_file(row.path, row.line)
+		end
 	elseif row.kind == "breakpoint" then
 		ui_core().apply({ type = "breakpoint.toggle", id = row.node.id })
 	elseif row.kind == "watch" and row.watch then
@@ -511,7 +515,7 @@ function M.edit_breakpoint(bp)
 	bp = bp
 		or (function()
 			local row = view and view:current_row()
-			return row and row.kind == "breakpoint" and row.node or nil
+			return row and (row.kind == "breakpoint" or row.kind == "breakpoint_instance") and row.node or nil
 		end)()
 	if not bp then
 		vim.notify("dap-ui: cursor is not on a breakpoint row", vim.log.levels.INFO)
@@ -544,12 +548,12 @@ end
 
 function M.edit_current()
 	local row = view and view:current_row()
-	M.edit_breakpoint(row and row.kind == "breakpoint" and row.node or nil)
+	M.edit_breakpoint(row and (row.kind == "breakpoint" or row.kind == "breakpoint_instance") and row.node or nil)
 end
 
 function M.delete_current()
 	local row = view and view:current_row()
-	if not row or row.kind ~= "breakpoint" then
+	if not row or (row.kind ~= "breakpoint" and row.kind ~= "breakpoint_instance") then
 		return
 	end
 	ui_core().apply({ type = "breakpoint.remove", id = row.node.id })

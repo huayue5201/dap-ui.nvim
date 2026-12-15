@@ -325,6 +325,13 @@ function M.status_model(snap, opts)
 	elseif phase == "stopped" then
 		model.state = "paused"
 		model.reason = s.stopped and s.stopped.reason or nil
+		-- 函数断点命中时把函数名带出来（区别于普通断点）
+		for _, bp in ipairs((snap.breakpoints and snap.breakpoints.list) or {}) do
+			if bp.kind == "function" and bp.last_hit and bp.last_hit.session_id == s.id then
+				model.function_name = bp.payload and bp.payload.name or nil
+				break
+			end
+		end
 	elseif phase == "running" then
 		model.state = "running"
 	elseif phase == "starting" or phase == "initializing" or phase == "configuring" then
@@ -359,7 +366,9 @@ function M.status_text(snap, opts)
 		base = "▶ running"
 	elseif m.state == "paused" then
 		base = "⏸ paused"
-		if m.reason == "exception" or m.reason == "entry" then
+		if m.function_name then
+			base = base .. " (function " .. tostring(m.function_name) .. ")"
+		elseif m.reason == "exception" or m.reason == "entry" then
 			base = base .. " (" .. m.reason .. ")"
 		end
 	elseif m.state == "exited" then
@@ -402,6 +411,9 @@ function M.status_short(snap, opts)
 	local text = STATUS_SHORT[m.state]
 	if not text then
 		return ""
+	end
+	if m.state == "paused" and type(m.function_name) == "string" and m.function_name ~= "" then
+		text = text .. ": " .. utf8_part(m.function_name, 20)
 	end
 	if m.state == "starting" and type(m.progress) == "table" then
 		local pct = tonumber(m.progress.percentage)

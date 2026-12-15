@@ -224,7 +224,7 @@ require("dap-ui").setup({
 - Scopes：`<CR>` 展开/收起、`s` 改变量、`y` 复制、`w` 加监视
 - Watches：`<CR>` 刷新/展开、`a`/`i` 添加、`e` 编辑、`d` 删除、`c` 复制
 - Exceptions：`<CR>` 切换、`s` 条件、`x` 清条件
-- Breakpoints 分组显示（按文件），行尾显示 condition / hit / log / ×命中次数
+- Breakpoints 分组显示（按文件），行尾显示 condition / hit / log / ×命中次数；函数断点等运行期解析出的位置作为缩进子行显示（`↳ file:line`），本次命中的位置标 `▶`；函数断点命中时状态显示 `function <name>`
 - Form：`dap-ui.prompt_lines` 行下单浮窗多字段行表单（Tab 切字段、Up/Down 历史、`<C-s>`/`<CR>` 提交、`<Esc>` 取消、LSP 补全，光标移离锚点行自动关闭）；`dap-ui.breakpoint_menu` 行下断点类型菜单；旧的 `dap-ui.prompt._open` 多浮窗表单保留给非断点表单
 
 ## 扩展点

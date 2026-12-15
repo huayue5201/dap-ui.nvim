@@ -80,4 +80,35 @@ describe("dap-ui.breakpoint_fields 所有断点类型可编辑", function()
 		assert_eq("condition,hit_condition,log_message,expression", table.concat(keys, ","))
 		assert_eq("x > 0", values.expression)
 	end)
+
+	it("instances / instance_text：同名函数多位置与命中位置", function()
+		local bp = {
+			kind = "function",
+			payload = { name = "foo" },
+			instances = {
+				{ adapter_id = 11, source = { path = "/a/b.c" }, line = 12, verified = true },
+				{ adapter_id = 12, source = { path = "/c/d.c" }, line = 40, verified = true, message = "overload" },
+			},
+			last_hit = { adapter_id = 12, path = "/c/d.c", line = 40, name = "foo" },
+		}
+		local list = bf.instances(bp)
+		assert_eq(2, #list)
+		assert_eq("b.c:12", bf.instance_text(list[1]))
+		assert_eq("d.c:40  overload", bf.instance_text(list[2]))
+		assert_true(list[2].is_hit)
+		assert_false(list[1].is_hit)
+
+		-- last_hit 位置不在 instances 里时也补一条
+		local bp2 = {
+			kind = "function",
+			payload = { name = "bar" },
+			instances = { { adapter_id = 21, verified = false } },
+			last_hit = { adapter_id = 99, path = "/x/y.c", line = 7 },
+		}
+		local list2 = bf.instances(bp2)
+		assert_eq(2, #list2)
+		assert_eq("pending (not resolved by adapter)", bf.instance_text(list2[1]))
+		assert_eq("y.c:7", bf.instance_text(list2[2]))
+		assert_true(list2[2].is_hit)
+	end)
 end)

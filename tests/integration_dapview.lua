@@ -189,6 +189,23 @@ check(dv.section() == "breakpoints", "按 B 切到 breakpoints")
 local bp_text = text()
 check(bp_text:find("%.py:2") ~= nil, "断点行是 path:line", bp_text)
 check(bp_text:find("return a + b", 1, true) ~= nil, "断点行带源码")
+-- 运行期解析位置实例（函数断点同名多位置）：在断点行下方显示只读子行
+do
+	local ctx = core._ctx()
+	local bp0 = core.snapshot().breakpoints.list[1]
+	local sid = core.snapshot().sessions[1].id
+	ctx.breakpoints.store:add_instance(bp0.id, {
+		session_id = sid,
+		adapter_id = 4242,
+		source = { path = "/tmp/other.py" },
+		line = 9,
+		verified = true,
+	})
+	local seen_instance = vim.wait(2000, function()
+		return text():find("↳ other.py:9", 1, true) ~= nil
+	end, 20)
+	check(seen_instance, "断点实例子行显示 ↳ other.py:9", text())
+end
 -- 在断点 section 按 t 启停断点
 local bp_line
 for i, l in ipairs(lines()) do

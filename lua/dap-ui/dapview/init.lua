@@ -967,6 +967,34 @@ local function render_breakpoints()
 			})
 		end
 		state.rows[idx + 1] = { kind = "breakpoint", bp = bp, path = path, line = lnum }
+		-- 运行期解析出的位置/命中位置（函数断点同名多位置等）：只读子行
+		local instances = bfields.instances(bp)
+		for _, inst in ipairs(instances) do
+			local cidx = #lines
+			local glyph = inst.is_hit and "  ▶ " or "  ↳ "
+			local itext = glyph .. bfields.instance_text(inst)
+			lines[#lines + 1] = itext
+			hls[#hls + 1] = {
+				cidx,
+				0,
+				#itext,
+				inst.is_hit and "DapViewFrameCurrent" or "DapViewVirtualText",
+			}
+			state.rows[cidx + 1] = {
+				kind = "breakpoint_instance",
+				bp = bp,
+				path = inst.path,
+				line = inst.line,
+				is_hit = inst.is_hit,
+			}
+		end
+		if #instances == 0 and bp.kind == "function" and bp.enabled ~= false and bp.status == "pending" then
+			local cidx = #lines
+			local itext = "  · pending (not resolved by adapter)"
+			lines[#lines + 1] = itext
+			hls[#hls + 1] = { cidx, 0, #itext, "DapViewVirtualText" }
+			state.rows[cidx + 1] = { kind = "breakpoint_instance", bp = bp }
+		end
 	end
 	set_lines(state.buf, lines, hls)
 end
@@ -1897,7 +1925,7 @@ end
 
 local function breakpoint_jump()
 	local row = current_row()
-	if row and row.kind == "breakpoint" and row.path then
+	if row and row.bp and row.path then
 		open_file(row.path, row.line)
 		M.render()
 	end
@@ -1905,7 +1933,7 @@ end
 
 local function breakpoint_delete()
 	local row = current_row()
-	if row and row.kind == "breakpoint" and row.bp then
+	if row and row.bp then
 		apply_intent({ type = "breakpoint.remove", id = row.bp.id })
 		M.render()
 	end
@@ -1913,7 +1941,7 @@ end
 
 local function breakpoint_toggle()
 	local row = current_row()
-	if row and row.kind == "breakpoint" and row.bp then
+	if row and row.bp then
 		apply_intent({ type = "breakpoint.toggle", id = row.bp.id })
 		M.render()
 	end
@@ -3008,7 +3036,7 @@ end
 function M.edit_breakpoint(bp)
 	if not bp then
 		local row = current_row()
-		if row and row.kind == "breakpoint" then
+		if row and row.bp then
 			bp = row.bp
 		end
 	end

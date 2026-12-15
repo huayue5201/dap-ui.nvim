@@ -399,6 +399,20 @@ function M.rows(st)
 					hl = bp.enabled == false and "DapCoreMuted" or "DapCoreBreakpointRow",
 					node = bp,
 				})
+				local bfields = require("dap-ui.breakpoint_fields")
+				for j, inst in ipairs(bfields.instances(bp)) do
+					local glyph = inst.is_hit and "▶ " or "↳ "
+					push({
+						id = "bpinst:" .. tostring(bp.id) .. ":" .. tostring(j),
+						kind = "breakpoint_instance",
+						depth = 2,
+						text = glyph .. bfields.instance_text(inst),
+						hl = "DapCoreMuted",
+						node = bp,
+						path = inst.path,
+						line = inst.line,
+					})
+				end
 			end
 		end
 	end

@@ -226,7 +226,7 @@ Highlight logical names: `verified`, `pending`, `rejected`, `error`, `unsupporte
 - Scopes: `<CR>` expand/collapse, `s` set value, `y` copy, `w` add watch
 - Watches: `<CR>` refresh/expand, `a`/`i` add, `e` edit, `d` delete, `c` copy
 - Exceptions: `<CR>` toggle, `s` condition, `x` clear condition
-- Breakpoints are grouped by file with condition/hit/log/×hit-count annotations
+- Breakpoints are grouped by file with condition/hit/log/×hit-count annotations; runtime-resolved locations (e.g. function breakpoints, including multiple same-name functions) appear as indented `↳ file:line` sub-rows, with the location hit by the current stop marked `▶`; when a function breakpoint hits, the status shows `function <name>`
 - `dap-ui.prompt` multi-field forms: Tab to move, Up/Down for history, `<C-s>` submit, `<Esc>` cancel, omnifunc completion
 
 ## Extension points

@@ -108,6 +108,36 @@ describe("dap-ui.render", function()
 			"⏸ paused (exception)",
 			render.status_text({ sessions = { { phase = "stopped", stopped = { reason = "exception" } } } })
 		)
+		assert_eq(
+			"⏸ paused (function foo)",
+			render.status_text({
+				sessions = { { id = "s1", phase = "stopped", stopped = { reason = "breakpoint" } } },
+				breakpoints = {
+					list = {
+						{
+							kind = "function",
+							payload = { name = "foo" },
+							last_hit = { adapter_id = 3, session_id = "s1", path = "/a.c", line = 2 },
+						},
+					},
+				},
+			})
+		)
+		assert_eq(
+			"⏸ Paused: foo",
+			render.status_short({
+				sessions = { { id = "s1", phase = "stopped", stopped = { reason = "breakpoint" } } },
+				breakpoints = {
+					list = {
+						{
+							kind = "function",
+							payload = { name = "foo" },
+							last_hit = { adapter_id = 3, session_id = "s1", path = "/a.c", line = 2 },
+						},
+					},
+				},
+			})
+		)
 	end)
 end)
 

@@ -141,4 +141,76 @@ function M.describe(bp)
 	return tostring(kind or "breakpoint")
 end
 
+--- 纯函数：断点在运行期解析出的位置/命中位置（函数断点同名多位置）。
+--- 返回 { path, line, message, verified, is_hit } 的列表；包含 last_hit 位置（若不重复）。
+function M.instances(bp)
+	local out, seen = {}, {}
+	local lh = bp and bp.last_hit
+	for _, it in ipairs(bp and bp.instances or {}) do
+		local src = type(it.source) == "table" and it.source or {}
+		local path = src.path or src.name
+		local key = tostring(path or "") .. ":" .. tostring(it.line or "") .. ":" .. tostring(it.message or "")
+		if not seen[key] then
+			seen[key] = true
+			local is_hit = it.last_hit == true
+			if lh and lh.adapter_id ~= nil and lh.adapter_id == it.adapter_id then
+				is_hit = true
+			end
+			out[#out + 1] = {
+				path = path,
+				line = it.line,
+				message = it.message,
+				verified = it.verified,
+				adapter_id = it.adapter_id,
+				is_hit = is_hit,
+			}
+		end
+	end
+	if type(lh) == "table" and lh.path and lh.line then
+		local matched
+		for _, o in ipairs(out) do
+			if o.path == lh.path and o.line == lh.line then
+				o.is_hit = true
+				matched = true
+			end
+		end
+		if not matched then
+			out[#out + 1] = {
+				path = lh.path,
+				line = lh.line,
+				name = lh.name,
+				is_hit = true,
+				verified = true,
+			}
+		end
+	end
+	return out
+end
+
+--- 纯函数：实例子行文本（路径用 basename，非位置型显示说明）。
+function M.instance_text(inst)
+	if type(inst) ~= "table" then
+		return ""
+	end
+	local label
+	if inst.path and inst.line then
+		local base = tostring(inst.path):gsub("\\", "/"):match("([^/]+)$") or tostring(inst.path)
+		label = base .. ":" .. tostring(inst.line)
+	elseif inst.path then
+		label = tostring(inst.path):gsub("\\", "/"):match("([^/]+)$") or tostring(inst.path)
+	elseif inst.name then
+		label = tostring(inst.name)
+	elseif inst.message and inst.message ~= "" then
+		label = tostring(inst.message)
+	elseif inst.verified then
+		label = "resolved (location unknown)"
+	else
+		label = "pending (not resolved by adapter)"
+	end
+	if inst.path and inst.message and inst.message ~= "" then
+		label = label .. "  " .. tostring(inst.message)
+	end
+	return label
+end
+
 return M
