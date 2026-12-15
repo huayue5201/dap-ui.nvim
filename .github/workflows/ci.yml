@@ -10,7 +10,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: checkout dap-core.nvim next to this repo
-        run: git clone --depth 1 https://github.com/lijia/dap-core.nvim ../dap-core.nvim
+        run: git clone --depth 1 https://github.com/huayue5201/dap-core.nvim ../dap-core.nvim
         continue-on-error: true
       - name: install luajit + neovim + python
         run: |
