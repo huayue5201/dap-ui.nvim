@@ -90,7 +90,6 @@ core.setup({ workspace_folder = dir })
 ui.setup({
 	layout = "dapview",
 	stopped = { jump = false },
-	defaults = false,
 	terminal = { enabled = false },
 	views = { disasm = true, memory = true, count = 24, bytes = 64 },
 })

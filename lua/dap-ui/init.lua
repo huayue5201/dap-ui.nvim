@@ -23,7 +23,6 @@ M.inline = inline
 M.hover_ = hover
 M.prompt = require("dap-ui.prompt")
 M.launch_ = require("dap-ui.launch")
-M.defaults = require("dap-ui.defaults")
 M.views = { disasm = require("dap-ui.views.disasm"), memory = require("dap-ui.views.memory") }
 
 local cfg = {
@@ -507,7 +506,7 @@ end
 
 ---@param opts { core:table?, signs:{enabled:boolean?, load_buffers:boolean?}?, stopped:{enabled:boolean?, jump:boolean?}?, panel:{width:integer?, auto_open:boolean?, focus_on_stop:boolean?, jump_to_frame:boolean?}|false, statusline:boolean?, enable:boolean? }
 --- 标准键位（<F5>/<F9>/<F10>/... ），显式调用才生效。
----@param opts table? { mappings = ..., defaults = boolean, prefix = string }
+---@param opts table? { mappings = ..., prefix = string }
 function M.keymaps(opts)
 	return require("dap-ui.keymaps").apply(opts)
 end
@@ -613,10 +612,6 @@ function M.setup(opts)
 		end
 	end
 
-	-- 默认启动体验：读 launch.json + 按 filetype 生成语言配置（可关：defaults = false）
-	if opts.defaults ~= false and not (type(opts.defaults) == "table" and opts.defaults.enabled == false) then
-		require("dap-ui.defaults").setup(type(opts.defaults) == "table" and opts.defaults or {})
-	end
 	-- 反汇编 / 内存 section（默认注册，可用 views = false 关掉）
 	if opts.views ~= false then
 		local vo = type(opts.views) == "table" and opts.views or {}
@@ -668,8 +663,25 @@ function M.step_into_target(opts)
 end
 
 --- 读项目里的 launch.json（.vscode/launch.json，向上找）；返回注册报告。
-function M.load_launch_json(path)
-	return M.defaults.load_launch_json(path)
+--- 读取并注册项目里的 launch.json（显式调用；插件默认不会自动读取）。
+--- path 可以是文件路径、目录（向上找 .vscode/launch.json，遇 .git 停），或 opts 表。
+function M.load_launch_json(path_or_opts)
+	local ok, launchjson = pcall(require, "dap-ext.launchjson")
+	if not ok then
+		return nil
+	end
+	local core = require("dap-core")
+	local o
+	if type(path_or_opts) == "string" then
+		if vim and vim.fn and vim.fn.isdirectory(path_or_opts) == 1 then
+			o = { dir = path_or_opts }
+		else
+			return launchjson.load(core, path_or_opts)
+		end
+	else
+		o = path_or_opts
+	end
+	return launchjson.load_discovered(core, o)
 end
 
 --- 反汇编 / 内存视图的刷新入口。

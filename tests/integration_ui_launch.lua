@@ -5,6 +5,7 @@
 vim.opt.rtp:append(vim.fn.getcwd())
 
 local core = require("dap-core")
+require("dap-ext.adapters").install()
 local launchjson = require("dap-ext.launchjson")
 local launch = require("dap-ui.launch")
 local prompt = require("dap-ui.prompt")

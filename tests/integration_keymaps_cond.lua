@@ -16,7 +16,6 @@ local keymaps = require("dap-ui.keymaps")
 local hits = 0
 local allowed = true
 keymaps.apply({
-	defaults = false,
 	mappings = {
 		["<F8>"] = "toggle_panel",
 		["<leader>dC"] = {
@@ -91,7 +90,6 @@ check(vim.g.cond_cmd_hit == 1, "conditional command-string mapping executes")
 
 -- a later apply() for another mapping does not drop previously registered conditional mappings
 keymaps.apply({
-	defaults = false,
 	mappings = { ["<F7>"] = { fn = function() end, desc = "other", filetypes = { "python" } } },
 })
 check(has_map(lua_buf, ",dT"), "conditional map survives another apply() call")

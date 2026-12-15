@@ -6,6 +6,7 @@
 vim.opt.rtp:append(vim.fn.getcwd())
 
 local core = require("dap-core")
+require("dap-ext.adapters").install()
 local ui = require("dap-ui")
 
 local script = vim.fn.tempname() .. ".py"
@@ -24,7 +25,6 @@ ui.setup({
 	layout = "dapview",
 	dapview = { windows = { size = 0.3, position = "below" } },
 	stopped = { jump = false },
-	defaults = false,
 	views = false,
 	terminal = { enabled = false },
 })

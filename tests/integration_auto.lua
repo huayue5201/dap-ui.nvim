@@ -7,6 +7,7 @@
 vim.opt.rtp:append(vim.fn.getcwd())
 
 local core = require("dap-core")
+require("dap-ext.adapters").install()
 local ui = require("dap-ui")
 
 local failures = {}
@@ -134,14 +135,22 @@ for _, c in ipairs(core.configurations()) do
 end
 check(found ~= nil, "auto1 in configurations")
 
--- 2) 语言默认配置：filetype 绑定（debugpy 是内建 adapter）
+-- 2) 用户自己管理配置：显式 config.add + config.set_filetype
 vim.cmd.edit(vim.fn.fnameescape(src))
 vim.bo.filetype = "python"
-local cfg = ui.defaults.ensure_config("python")
-check(cfg ~= nil, "python default config built")
+core.apply({
+	type = "config.add",
+	config = {
+		name = "Python: Current File",
+		type = "debugpy",
+		request = "launch",
+		program = "${file}",
+		cwd = "${workspaceFolder}",
+	},
+})
+core.apply({ type = "config.set_filetype", filetype = "python", name = "Python: Current File" })
 local bound = core.default_configuration("python")
 check(bound ~= nil and bound.type == "debugpy", "python filetype bound to debugpy config")
-check(ui.defaults.build("no-such-ft") == nil, "unknown filetype has no default")
 
 -- 3) 启动 + 断点 + 命中次数
 core.apply({ type = "breakpoint.add_at", anchor = { path = src, line = 2 } })

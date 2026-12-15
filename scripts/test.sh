@@ -23,7 +23,7 @@ if [ "$mode" != "unit" ]; then
 		all) ;;
 		*) case "$f" in *"$mode"*) ;; *) continue ;; esac ;;
 		esac
-		rtp=".,examples/pytools,examples/embedded,$CORE_DIR"
+		rtp=".,examples/pytools,examples/embedded,$CORE_DIR,$CORE_DIR/examples/adapters"
 		echo "== nvim -l $f"
 		timeout 120 nvim --headless -u NONE --cmd "set rtp+=$rtp" --cmd "let g:dap_core_no_persist=1" -l "$f" || fail=1
 	done

@@ -13,6 +13,10 @@ package.path = here
 	.. here
 	.. "/../../dap-core.nvim/lua/?/init.lua;"
 	.. here
+	.. "/../../dap-core.nvim/examples/adapters/lua/?.lua;"
+	.. here
+	.. "/../../dap-core.nvim/examples/adapters/lua/?/init.lua;"
+	.. here
 	.. "/?.lua;"
 	.. here
 	.. "/../?.lua;"

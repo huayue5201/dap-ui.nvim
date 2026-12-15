@@ -54,7 +54,7 @@
 
 完整按键默认值见 `lua/dap-ui/dapview/init.lua` 的 `DEFAULT_KEYMAPS`，面板内 `g?` 查看动态帮助。
 
-无参启动（`launch` / `launch_default`）按以下优先级决定用哪条配置：**当前项目上次用过的配置 → filetype 绑定配置 → 按语言自动生成 → 弹选择菜单**。所选配置名会在状态栏片段与 dapview winbar 里显示。
+无参启动（`launch` / `launch_default`）按以下优先级决定用哪条配置：**当前项目上次用过的配置 → filetype 绑定配置 → 弹选择菜单**。配置由用户自己管理（`config.add` / `config.set_filetype` / 显式 `load_launch_json()`），插件不会自动生成语言配置或自动读取 `launch.json`。所选配置名会在状态栏片段与 dapview winbar 里显示。
 
 状态消息统一由 `render.status_model(snap)` 从 snapshot 派生，状态栏与 winbar 共用一套状态：
 
@@ -67,7 +67,6 @@
 ```lua
 require("dap-ui").setup({
   layout = "dapview",
-  defaults = { enabled = true, discover = true, filetypes = true }, -- launch.json 自动发现 + filetype 默认配置
   views = { disasm = true, memory = true, count = 40, bytes = 256 },
   signs = {
     enabled = true,
@@ -127,7 +126,6 @@ re-evaluated after external state changes:
 
 ```lua
 require("dap-ui.keymaps").apply({
-  defaults = false,
   mappings = {
     ["<leader>dE"] = {
       fn = function() require("dap_ext.probe_rs").launch(0) end,

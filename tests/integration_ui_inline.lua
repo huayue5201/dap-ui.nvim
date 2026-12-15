@@ -5,6 +5,7 @@
 vim.opt.rtp:append(vim.fn.getcwd(), vim.fn.getcwd() .. "/../dap-core.nvim")
 
 local core = require("dap-core")
+require("dap-ext.adapters").install()
 local ui = require("dap-ui")
 
 local script = vim.fn.tempname() .. ".py"

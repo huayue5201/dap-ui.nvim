@@ -123,35 +123,6 @@ describe("dap-ext.recipes", function()
 	end)
 end)
 
-describe("dap-ui.defaults 语言模板", function()
-	local defaults = require("dap-ui.defaults")
-
-	it("只给已注册 adapter 的语言出配置", function()
-		local Adapters = require("dap-core.adapters")
-		local saved = Adapters.list
-		Adapters.list = function()
-			return {}
-		end
-		assert_eq(nil, defaults.language_for("python"))
-		Adapters.list = function()
-			return { "debugpy", "delve", "lldb", "js" }
-		end
-		assert_true(defaults.language_for("python") ~= nil)
-		local py = defaults.build("python")
-		assert_eq("Python: Current File", py.name)
-		assert_eq("debugpy", py.type)
-		local go = defaults.build("go")
-		assert_eq("delve", go.type)
-		assert_eq("debug", go.mode)
-		local cpp = defaults.build("cpp")
-		assert_eq("lldb", cpp.type)
-		local js = defaults.build("javascript")
-		assert_eq("js", js.type)
-		assert_eq(nil, defaults.language_for("no-such-filetype"))
-		Adapters.list = saved
-	end)
-end)
-
 describe("js / netcoredbg / jdtls 描述符", function()
 	it("transport 函数返回表或带原因的 nil", function()
 		local push = vim

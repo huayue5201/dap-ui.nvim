@@ -3,6 +3,7 @@
 vim.opt.rtp:append(vim.fn.getcwd())
 
 local core = require("dap-core")
+require("dap-ext.adapters").install()
 local ui = require("dap-ui")
 local prompt = require("dap-ui.prompt")
 
@@ -16,7 +17,6 @@ vim.fn.writefile({
 
 core.setup({})
 ui.setup({
-	defaults = { enabled = false },
 	panel = { auto_open = true, jump_to_frame = false },
 	stopped = { jump = false },
 })

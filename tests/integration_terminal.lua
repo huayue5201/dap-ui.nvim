@@ -5,6 +5,7 @@
 vim.opt.rtp:append(vim.fn.getcwd())
 
 local core = require("dap-core")
+require("dap-ext.adapters").install()
 local ui = require("dap-ui")
 local terminal = require("dap-ui.terminal")
 
