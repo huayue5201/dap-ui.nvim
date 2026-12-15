@@ -148,22 +148,29 @@ local function hit_test(row, col)
 	return nil
 end
 
-local function on_click()
-	local m = vim.fn.getmousepos()
-	local row = m and m.winrow or vim.api.nvim_win_get_cursor(0)[1]
-	local col = m and m.wincol or (vim.api.nvim_win_get_cursor(0)[2] + 1)
-	local idx = hit_test(row, col)
-	if not idx then
+--- 鼠标点进浮窗会触发 WinEnter（Neovim 的非聚焦浮窗收不到鼠标映射）。
+--- 这里立刻把焦点切回原窗口再执行动作，做到“点一下就执行、不聚焦鼠标”。
+local function on_focus()
+	if not state.win or vim.api.nvim_get_current_win() ~= state.win then
 		return
 	end
+	local m = vim.fn.getmousepos()
 	local alt = vim.fn.win_getid(vim.fn.winnr("#"))
-	local handler = state.handler
-	if handler then
-		pcall(handler, idx)
+	if not (alt and alt > 0 and alt ~= state.win and vim.api.nvim_win_is_valid(alt)) then
+		alt = nil
 	end
-	-- 点击动作后回到原窗口（不把焦点留在工具条上）
-	if alt and alt > 0 and alt ~= state.win and vim.api.nvim_win_is_valid(alt) then
+	if alt then
 		pcall(vim.api.nvim_set_current_win, alt)
+	end
+	if not (m and m.screenrow and m.screenrow > 0) then
+		return
+	end
+	local pos = vim.api.nvim_win_get_position(state.win)
+	local row = m.screenrow - pos[1]
+	local col = m.screencol - pos[2]
+	local idx = hit_test(row, col)
+	if idx and state.handler then
+		pcall(state.handler, idx)
 	end
 end
 
@@ -275,7 +282,7 @@ function M.update(opts)
 	state.panel = panel
 	state.positions = positions
 
-	-- 外观：背景跟 winbar 填充一致；图标按 Control* 高亮
+	-- 外观：背景跟 winbar 填充一致；图标按 Control* 高亮；隐藏聚焦视觉
 	pcall(function()
 		vim.wo[win].winhighlight = "Normal:DapViewTabFill"
 		vim.wo[win].wrap = false
@@ -300,9 +307,7 @@ function M.update(opts)
 		end
 	end
 
-	-- 键位（只映射一次也无妨，重复 map 覆盖）
-	pcall(vim.keymap.set, "n", "<LeftMouse>", on_click, { buffer = buf, silent = true, nowait = true })
-	pcall(vim.keymap.set, "n", "<2-LeftMouse>", on_click, { buffer = buf, silent = true, nowait = true })
+	-- 键位（只映射一次也无妨，重复 map 覆盖）；鼠标点击由 WinEnter 拦截处理
 	pcall(vim.keymap.set, "n", "<CR>", on_key, { buffer = buf, silent = true, nowait = true })
 	pcall(vim.keymap.set, "n", "q", function()
 		M.close()
@@ -322,6 +327,12 @@ function M.setup(opts)
 	end
 	local group = vim.api.nvim_create_augroup("dap-ui-dapview-controls", { clear = true })
 	state.group = group
+	vim.api.nvim_create_autocmd("WinEnter", {
+		group = group,
+		callback = function()
+			on_focus()
+		end,
+	})
 	local function trigger()
 		local fn = state.refresh
 		if fn then
