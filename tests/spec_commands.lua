@@ -31,7 +31,7 @@ describe("dap-ui commands", function()
 			set[v] = true
 		end
 		assert_true(set["conditional"])
-		assert_true(set["quick-column"])
+		assert_true(set["column"])
 		assert_true(set["data"])
 		assert_true(set["hardware"])
 		assert_true(set["exception"])

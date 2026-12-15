@@ -127,19 +127,31 @@ function M.conditional_breakpoint()
 end
 
 --- Column breakpoint. quick=true uses the cursor column directly.
-function M.column_breakpoint(quick)
+--- Column breakpoint at the cursor line/column.
+--- Default: add at the cursor column; if one already exists there, toggle it
+--- (disable -> enable -> remove), same as the line breakpoint key (F9).
+--- With options = true: show the form (explicit column / condition / hit count).
+function M.column_breakpoint(options)
 	local path = need_file()
 	if not path then
 		return
 	end
 	local line = cur_line()
-	if quick then
+	if not options then
 		local col = vim.fn.col(".")
-		apply({
-			type = "breakpoint.add_at",
+		local res = apply({
+			type = "breakpoint.toggle_at",
 			kind = "column",
 			anchor = { path = path, line = line, column = col },
 		}, "column breakpoint")
+		if res and res.action then
+			local where = vim.fn.fnamemodify(path, ":t") .. ":" .. line .. ":" .. col
+			local label = res.action == "removed" and "removed column breakpoint at "
+				or res.action == "added" and "column breakpoint at "
+				or res.action == "enabled" and "enabled column breakpoint at "
+				or "column breakpoint at "
+			notify(label .. where)
+		end
 		return
 	end
 	prompt({
@@ -741,7 +753,7 @@ function M.dispatch(fargs, raw)
 			column = function()
 				M.column_breakpoint(false)
 			end,
-			["quick-column"] = function()
+			["column-options"] = function()
 				M.column_breakpoint(true)
 			end,
 			["function"] = M.function_breakpoint,
@@ -880,7 +892,7 @@ function M.completions(arglead, cmdline)
 		local opts = {
 			"conditional",
 			"column",
-			"quick-column",
+			"column-options",
 			"function",
 			"data",
 			"hardware",
