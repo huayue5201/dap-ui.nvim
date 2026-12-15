@@ -569,6 +569,17 @@ function M.dispatch(fargs, raw)
 			else
 				u.views.disasm.refresh()
 			end
+			local panel = require("dap-ui.panel")
+			if not panel.is_open() then
+				panel.open()
+			end
+			local model = panel.model()
+			if model then
+				model:set_section("disasm")
+				if model._changed then
+					model:_changed()
+				end
+			end
 		end,
 		memory = function()
 			M.memory(rest)

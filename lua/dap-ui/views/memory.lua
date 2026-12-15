@@ -197,10 +197,15 @@ local function rows()
 				table.insert(hex, "  ")
 			end
 		end
+		local hexs = table.concat(hex, " ")
+		local width = per * 3 - 1
+		if #hexs < width then
+			hexs = hexs .. string.rep(" ", width - #hexs)
+		end
 		table.insert(out, {
 			id = "mem:" .. string.format("%x", addr),
 			kind = "memory",
-			text = string.format("%08x  %-*s  %s", addr, per * 3 - 1, table.concat(hex, " "), table.concat(ascii)),
+			text = string.format("%08x  %s  %s", addr, hexs, table.concat(ascii)),
 			hl = "DapCoreFrame",
 			address = addr,
 		})
@@ -292,6 +297,10 @@ function M.notify_changed()
 	local ok, panel = pcall(require, "dap-ui.panel")
 	if ok and panel and panel.redraw then
 		pcall(panel.redraw)
+	end
+	local ok2, dv = pcall(require, "dap-ui.dapview")
+	if ok2 and dv and dv.refresh then
+		pcall(dv.refresh)
 	end
 end
 

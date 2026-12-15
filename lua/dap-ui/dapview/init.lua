@@ -30,6 +30,26 @@ local function get_ns()
 	return ns
 end
 
+local function sections_registry()
+	local ok, reg = pcall(require, "dap-ui.panel.sections")
+	if ok and type(reg) == "table" then
+		return reg
+	end
+	return nil
+end
+
+local function custom_def(name)
+	local reg = sections_registry()
+	if not reg then
+		return nil
+	end
+	local ok, def = pcall(reg.get, name)
+	if ok then
+		return def
+	end
+	return nil
+end
+
 local DEFAULT_ICONS = {
 	breakpoint = "●",
 	pending = "",
@@ -57,6 +77,8 @@ local DEFAULT_ICONS = {
 	repl = "󰞋",
 	sessions = "󰘬",
 	console = "󰆍",
+	disasm = "󰍛",
+	memory = "󰙅",
 }
 
 local DEFAULT_SECTIONS = {
@@ -68,6 +90,8 @@ local DEFAULT_SECTIONS = {
 	repl = { label = "REPL", keymap = "R" },
 	sessions = { label = "Sessions", keymap = "K" },
 	console = { label = "Console", keymap = "C" },
+	disasm = { label = "Disassembly", keymap = "D" },
+	memory = { label = "Memory", keymap = "M" },
 }
 
 local DEFAULT_KEYMAPS = {
@@ -108,7 +132,18 @@ local DEFAULT_KEYMAPS = {
 local cfg = {
 	winbar = {
 		show = true,
-		sections = { "watches", "scopes", "exceptions", "breakpoints", "threads", "repl", "sessions", "console" },
+		sections = {
+			"watches",
+			"scopes",
+			"exceptions",
+			"breakpoints",
+			"threads",
+			"disasm",
+			"memory",
+			"repl",
+			"sessions",
+			"console",
+		},
 		default_section = "watches",
 		show_keymap_hints = true,
 		separators = { " ", " " },
@@ -898,6 +933,83 @@ local function render_console()
 	set_lines(state.buf, lines, hls)
 end
 
+local CUSTOM_HL = {
+	DapCoreMuted = "DapViewVirtualText",
+	DapCoreError = "DapViewWatchError",
+	DapCoreFrame = "DapViewWatchExpr",
+	DapCoreCurrent = "DapViewFrameCurrent",
+	DapCoreModule = "DapViewFileName",
+}
+
+local function custom_hl(hl)
+	if type(hl) ~= "string" or hl == "" then
+		return nil
+	end
+	if CUSTOM_HL[hl] then
+		return CUSTOM_HL[hl]
+	end
+	if hl:match("^DapCore") then
+		return "DapViewTab"
+	end
+	return hl
+end
+
+local function custom_context(section)
+	return {
+		core = state.core or core_mod,
+		model = state.model,
+		panel = M,
+		section = section,
+	}
+end
+
+local function render_custom(section)
+	state.rows = {}
+	local def = custom_def(section)
+	if not def then
+		set_lines(state.buf, {}, {})
+		return
+	end
+	local s = snap()
+	local st
+	if state.model and state.model.view_state then
+		st = state.model:view_state(s)
+	else
+		st = {}
+	end
+	st.section = section
+	st.snap = s
+	local ok, rows = pcall(def.rows, st, s)
+	if not ok then
+		empty_view("Section failed: " .. tostring(rows))
+		return
+	end
+	if type(rows) ~= "table" or #rows == 0 then
+		empty_view("")
+		return
+	end
+	local lines, hls = {}, {}
+	for i, row in ipairs(rows) do
+		local text = tostring(row.text or "")
+		if row.depth and row.depth > 0 then
+			text = string.rep("  ", row.depth) .. text
+		end
+		lines[i] = text
+		local hl = row.current and "DapViewFrameCurrent" or custom_hl(row.hl)
+		if hl then
+			hls[#hls + 1] = { i - 1, 0, #text, hl }
+		end
+		state.rows[i] = {
+			kind = row.kind,
+			custom_section = section,
+			custom_row = row,
+			path = row.path,
+			line = row.line,
+		}
+	end
+	set_lines(state.buf, lines, hls)
+end
+
 local renderers = {
 	watches = render_watches,
 	breakpoints = render_breakpoints,
@@ -934,6 +1046,8 @@ function M.render()
 		local r = renderers[key]
 		if r then
 			r()
+		elseif custom_def(key) then
+			render_custom(key)
 		else
 			-- 未注册的 section：保留空缓冲
 			set_lines(state.buf, {}, {})
@@ -952,7 +1066,15 @@ local function section_config(name)
 	if base then
 		return base
 	end
-	return DEFAULT_SECTIONS[name]
+	local default = DEFAULT_SECTIONS[name]
+	if default then
+		return default
+	end
+	local def = custom_def(name)
+	if def then
+		return { label = def.title or name, keymap = def.keymap, icon = def.icon }
+	end
+	return nil
 end
 
 local function section_list()
@@ -1698,6 +1820,29 @@ local function attach_section_keys(buf)
 		if ck.filter then
 			map(buf, "n", ck.filter, filter_console, "dap-view: filter console")
 		end
+	else
+		local def = custom_def(state.section)
+		if def then
+			local function row_custom()
+				local r = current_row()
+				return r and r.custom_row or nil
+			end
+			if def.on_select then
+				map(buf, "n", { "<CR>", "<2-LeftMouse>" }, function()
+					local row = row_custom()
+					if row then
+						def.on_select(row, custom_context(state.section))
+					end
+				end, "dap-view: select")
+			end
+			if type(def.keys) == "table" then
+				for lhs, fn in pairs(def.keys) do
+					map(buf, "n", lhs, function()
+						fn(row_custom(), custom_context(state.section))
+					end, "dap-view: " .. tostring(def.title or state.section))
+				end
+			end
+		end
 	end
 end
 
@@ -2062,6 +2207,14 @@ function M.refresh()
 	M.render()
 end
 
+function M.redraw()
+	M.render()
+end
+
+function M.open_file(path, line)
+	return open_file(path, line)
+end
+
 local function append_console(text, kind)
 	if not state.model then
 		return
@@ -2328,7 +2481,7 @@ function M.setup(opts, core)
 	state.model:on_change(function()
 		-- 兼容旧代码/第三方直接 `model:set_section(...)`：同步到 dapview 的 section
 		local ms = state.model.section
-		if ms and ms ~= state.section and (ms == "repl" or renderers[ms]) then
+		if ms and ms ~= state.section and (ms == "repl" or renderers[ms] or custom_def(ms)) then
 			if state.open then
 				M.switch_section(ms)
 				return

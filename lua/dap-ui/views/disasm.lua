@@ -25,6 +25,19 @@ local function schedule(fn)
 	end
 end
 
+local function norm_addr(a)
+	if type(a) == "number" then
+		return string.format("0x%x", a)
+	end
+	local text = tostring(a or ""):lower():gsub("^%s+", ""):gsub("%s+$", "")
+	local hex = text:match("^0x(%x+)$")
+	if hex then
+		hex = hex:gsub("^0+", "")
+		return "0x" .. (hex == "" and "0" or hex)
+	end
+	return text
+end
+
 local function fmt(line)
 	local parts = { tostring(line.address or "?") }
 	table.insert(parts, tostring(line.instruction or ""))
@@ -165,14 +178,17 @@ local function rows()
 		}
 		return out
 	end
+	local current = state.address and norm_addr(state.address) or nil
 	for i, l in ipairs(state.lines) do
+		local is_current = current ~= nil and norm_addr(l.address) == current
 		out[i] = {
 			id = "disasm:" .. tostring(l.address) .. ":" .. i,
 			kind = "disasm",
-			text = fmt(l),
-			hl = l.path and "DapCoreFrame" or "DapCoreMuted",
+			text = (is_current and "▶ " or "  ") .. fmt(l),
+			hl = is_current and "DapCoreCurrent" or (l.path and "DapCoreFrame" or "DapCoreMuted"),
 			path = l.path,
 			line = l.line,
+			current = is_current,
 		}
 	end
 	return out
@@ -203,6 +219,10 @@ function M.notify_changed()
 	local ok, panel = pcall(require, "dap-ui.panel")
 	if ok and panel and panel.redraw then
 		pcall(panel.redraw)
+	end
+	local ok2, dv = pcall(require, "dap-ui.dapview")
+	if ok2 and dv and dv.refresh then
+		pcall(dv.refresh)
 	end
 end
 

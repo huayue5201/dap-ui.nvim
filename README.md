@@ -3,7 +3,7 @@
 `dap-core.nvim` 的调试 UI 插件（与 core 分仓库；只依赖 core 的公开 API）。
 
 - 复刻 nvim-dap-view 的单窗口 + winbar 标签页布局（`layout = "dapview"`，默认）：
-  Watches / Scopes / Exceptions / Breakpoints / Threads / REPL / Sessions / Console，支持鼠标点击标签与控制按钮
+  Watches / Scopes / Exceptions / Breakpoints / Threads / Disassembly / Memory / REPL / Sessions / Console，支持鼠标点击标签与控制按钮
 - 断点 sign（状态与断点类型分色、整行高亮、行尾条件/命中/日志摘要、命中次数）、停住行高亮、行内值（inline values，
   基于 treesitter locals 查询在变量定义/参数处按 inlay hint 方式贴出当前值，值变化时高亮；无 locals 查询时回退到首次出现行尾）
 - hover 求值（`K` 第二次进入浮窗、`<CR>` 展开子变量）、REPL buffer（历史/补全/持久）、监视表达式、
@@ -91,7 +91,7 @@ require("dap-ui").setup({
     auto_open = true,
     windows = { position = "below", size = 0.25 },
     winbar = {
-      sections = { "watches", "scopes", "exceptions", "breakpoints", "threads", "repl", "sessions", "console" },
+      sections = { "watches", "scopes", "exceptions", "breakpoints", "threads", "disasm", "memory", "repl", "sessions", "console" },
       default_section = "watches",
       show_keymap_hints = true,
       controls = { enabled = true, position = "right" }, -- 鼠标点击：继续/单步/重启/终止
@@ -104,6 +104,8 @@ vim.opt.statusline:append("%{v:lua.require'dap-ui'.status()}")
 
 颜色也可写成 `"SomeGroup"` 或 `{ fg = ..., bg = ..., bold = ... }`；`signs.highlights` 的逻辑名有
 `verified/pending/rejected/error/unsupported/disabled/count/vtext/line/kind_column/kind_function/kind_data/kind_instruction/kind_exception`。
+
+Disassembly（`D`）与 Memory（`M`）内置在 dapview 中：Disassembly 按 `r` 反汇编当前指令（`▶` 标记当前 PC，显示 `▶ 0x...` / 指令 / 符号 / 源码位置）；Memory 按 `M` 或 `:DapCoreUI memory [地址]` 打开，`a` 输入地址、`r` 重读、`w` 写内存（写后自动刷新）、`<CR>` 在 Console 提示当前地址。两者都受 `supportsDisassembleRequest` / `supportsReadMemoryRequest` / `supportsWriteMemoryRequest` 能力门禁保护。
 
 扩展点：`require("dap-ui").register_section{ name, title, group = "left"|"right"|"bottom", rows = fn(st, snap), on_select = fn(row), keys = { lhs = fn } }`；
 命名流窗口 `require("dap-ui.streams").open/append`；示例见 `examples/embedded`。
