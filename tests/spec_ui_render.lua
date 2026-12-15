@@ -112,7 +112,7 @@ describe("dap-ui.render", function()
 end)
 
 describe("dap-ui.render kind 颜色", function()
-	it("非 source 类型用自己的颜色，符号仍是状态", function()
+	it("非 source 类型用自己的颜色，列断点用列图标", function()
 		local rows = render.breakpoint_rows({
 			{
 				id = 1,
@@ -123,7 +123,7 @@ describe("dap-ui.render kind 颜色", function()
 			},
 		})
 		assert_eq("DapCoreBreakpointKindColumn", rows[1].hl)
-		assert_eq("●", rows[1].text)
+		assert_eq("▏", rows[1].text)
 		assert_eq("DapCoreBreakpointVerified", rows[1].status_hl)
 	end)
 

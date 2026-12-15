@@ -127,7 +127,7 @@ describe("dap-ui.panel.tree", function()
 		assert_eq("file", rows[1].kind)
 		assert_eq("a.py  (2)", rows[1].text)
 		assert_eq("breakpoint", rows[2].kind)
-		assert_eq("a.py:6  [if x > 1]", rows[2].text)
+		assert_eq("● a.py:6  [if x > 1]", rows[2].text)
 		assert_eq("DapCoreMuted", rows[3].hl)
 	end)
 
@@ -137,7 +137,7 @@ describe("dap-ui.panel.tree", function()
 			breakpoints = { { id = 1, kind = "source", payload = { source = { path = "/a.py" }, line = 2 } } },
 		})
 		assert_eq("a.py  (1)", lines[1].text)
-		assert_eq("    a.py:2", lines[2].text, "断点在文件头下缩进一层")
+		assert_eq("    ● a.py:2", lines[2].text, "断点在文件头下缩进一层")
 	end)
 end)
 

@@ -30,8 +30,18 @@ M.KIND_HL = {
 	exception = "DapCoreBreakpointKindException",
 }
 
+local function copy(t)
+	local out = {}
+	for k, v in pairs(t) do
+		out[k] = type(v) == "table" and copy(v) or v
+	end
+	return out
+end
+
 -- 可按类型覆盖的符号（同一行只有该类型时覆盖状态符号）
-M.KIND_SIGN = {}
+-- 默认：列断点用列标记，行断点仍跟随状态符号（verified ● / pending ◐ ...）
+local KIND_SIGN_DEFAULTS = { column = "▏" }
+M.KIND_SIGN = copy(KIND_SIGN_DEFAULTS)
 
 -- 行尾虚拟文本的前缀与截断长度（可通过 setup 的 signs.vtext 配置）
 local V_TEXT_DEFAULTS = {
@@ -44,13 +54,6 @@ local V_TEXT_DEFAULTS = {
 	log_max = 32,
 	count_format = "×%d",
 }
-local function copy(t)
-	local out = {}
-	for k, v in pairs(t) do
-		out[k] = type(v) == "table" and copy(v) or v
-	end
-	return out
-end
 M.VTEXT = copy(V_TEXT_DEFAULTS)
 local SIGN_DEFAULTS = {}
 local KIND_HL_DEFAULTS = nil
@@ -69,7 +72,7 @@ function M.configure(opts)
 				M.SIGN[status].text = opts.icons[status]
 			end
 		end
-		M.KIND_SIGN = {}
+		M.KIND_SIGN = copy(KIND_SIGN_DEFAULTS)
 		for kind, icon in pairs(opts.icons.kinds or opts.icons.kind or {}) do
 			if type(icon) == "string" then
 				M.KIND_SIGN[kind] = icon
@@ -106,7 +109,7 @@ function M.reset()
 	for status, spec in pairs(SIGN_DEFAULTS) do
 		M.SIGN[status] = { text = spec.text, hl = spec.hl, priority = spec.priority, rank = spec.rank }
 	end
-	M.KIND_SIGN = {}
+	M.KIND_SIGN = copy(KIND_SIGN_DEFAULTS)
 	M.KIND_HL = copy(KIND_HL_DEFAULTS)
 	M.VTEXT = copy(V_TEXT_DEFAULTS)
 	return M

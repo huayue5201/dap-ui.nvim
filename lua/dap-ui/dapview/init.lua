@@ -293,6 +293,7 @@ M.cfg = cfg
 
 local HL_LINKS = {
 	MissingData = { link = "Comment" },
+	BreakpointIcon = { link = "Special", fallbacks = { "Function", "Type", "DiagnosticError" } },
 	FileName = { link = "qfFileName", fallbacks = { "Directory", "Title", "String" } },
 	Path = { link = "String", fallbacks = { "Type", "Special", "Directory", "Title" } },
 	LineNumber = { link = "qfLineNr", fallbacks = { "Number", "LineNr" } },
@@ -916,25 +917,31 @@ local function render_breakpoints()
 	table.sort(bps, function(a, b)
 		return sort_key(a) < sort_key(b)
 	end)
+	local kind_icons = (cfg.icons and cfg.icons.kinds) or {}
 	local lines, hls = {}, {}
 	for _, bp in ipairs(bps) do
 		local p = bp.payload or {}
 		local path = p.source and p.source.path or nil
 		local lnum = path and p.line or nil
 		local src = (path and buffer_line(vim.fn.bufnr(path), lnum)) or nil
+		local icon = tostring(kind_icons[bp.kind or "source"] or bfields.icon(bp))
+		local icon_prefix = icon .. " "
 		local text
 		local idx = #lines
 		lines[#lines + 1] = ""
 		if path and lnum then
 			local rpath = rel_path(path)
 			local where = rpath .. ":" .. tostring(lnum) .. (p.column and (":" .. tostring(p.column)) or "")
-			text = where .. "\t" .. (src or "")
-			local p_end = #rpath
-			hls[#hls + 1] = { idx, 0, p_end, "DapViewPath" }
-			hls[#hls + 1] = { idx, p_end, #where, "DapViewLineNumber" }
+			text = icon_prefix .. where .. "\t" .. (src or "")
+			local w_start = #icon_prefix
+			local p_end = w_start + #rpath
+			hls[#hls + 1] = { idx, 0, #icon_prefix, "DapViewBreakpointIcon" }
+			hls[#hls + 1] = { idx, w_start, p_end, "DapViewPath" }
+			hls[#hls + 1] = { idx, p_end, #icon_prefix + #where, "DapViewLineNumber" }
 		else
-			text = bfields.describe(bp)
-			hls[#hls + 1] = { idx, 0, #text, "DapViewFileName" }
+			text = icon_prefix .. bfields.describe(bp)
+			hls[#hls + 1] = { idx, 0, #icon_prefix, "DapViewBreakpointIcon" }
+			hls[#hls + 1] = { idx, #icon_prefix, #text, "DapViewFileName" }
 		end
 		if bp.enabled == false then
 			hls[#hls + 1] = { idx, 0, #text, "DapViewVirtualText" }

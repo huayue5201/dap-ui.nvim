@@ -210,6 +210,8 @@ require("dap-ui").setup({
 })
 ```
 
+Breakpoint kind icons are shown by default in lists and the sign column (line `●`, column `▏`, function `ƒ`, data `◈`, hardware/instruction `◆`, exception `!`). Override sign-column icons with `signs.icons.kinds = { function = "f", ... }` or dapview list icons with `dapview.icons.kinds = { ... }`.
+
 Highlight logical names: `verified`, `pending`, `rejected`, `error`, `unsupported`, `disabled`, `count`, `vtext`, `line`, `kind_column`, `kind_function`, `kind_data`, `kind_instruction`, `kind_exception`. Colors are theme-aware: defaults are only set with `default = true` and never override your existing `:hi`. dapview highlights automatically fall back to visible theme groups; an explicit `{link=X}` pointing at an invisible group falls back too.
 
 ## Panel usage

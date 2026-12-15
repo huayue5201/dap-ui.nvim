@@ -32,6 +32,21 @@ local SPECS = {
 	},
 }
 
+--- 每种断点的图标（一行/列表里用）。
+M.KIND_ICONS = {
+	source = "●",
+	column = "▏",
+	["function"] = "ƒ",
+	data = "◈",
+	instruction = "◆",
+	exception = "!",
+}
+
+--- 纯函数：断点类型图标。
+function M.icon(bp)
+	return M.KIND_ICONS[bp and bp.kind or "source"] or M.KIND_ICONS.source
+end
+
 local NUMERIC = { column = true, offset = true }
 local SKIP =
 	{ source = true, line = true, column_fixed = true, condition = true, hit_condition = true, log_message = true }

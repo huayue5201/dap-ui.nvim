@@ -60,6 +60,16 @@ describe("dap-ui.breakpoint_fields 所有断点类型可编辑", function()
 		)
 	end)
 
+	it("每种断点有各自的图标", function()
+		assert_eq("●", bf.icon({ kind = "source" }))
+		assert_eq("▏", bf.icon({ kind = "column" }))
+		assert_eq("ƒ", bf.icon({ kind = "function" }))
+		assert_eq("◈", bf.icon({ kind = "data" }))
+		assert_eq("◆", bf.icon({ kind = "instruction" }))
+		assert_eq("!", bf.icon({ kind = "exception" }))
+		assert_eq("●", bf.icon({ kind = "custom" }))
+	end)
+
 	it("自定义类型：基础修饰 + payload 其它标量字段", function()
 		local fields, values =
 			bf.fields({ kind = "assert", payload = { expression = "x > 0", condition = "not (x > 0)", line = 2 } })
