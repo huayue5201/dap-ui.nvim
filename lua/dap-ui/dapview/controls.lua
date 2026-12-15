@@ -51,16 +51,18 @@ function M.layout(editor_w, editor_h, panel_w, panel_h, count, force_vertical)
 			height = 1,
 		}
 	end
-	local max_rows = math.max(1, math.min(count, panel_h or count))
+	-- 竖排：每个图标占 2 行（图标行 + 间隔行），上下各留 1 行内边距
+	local avail = panel_h and math.max(1, math.floor((panel_h - 1) / 2)) or count
+	local max_rows = math.max(1, math.min(count, avail))
 	local cols = math.ceil(count / max_rows)
 	local rows = math.ceil(count / cols)
-	local width = 1 + cols * CELL
+	local width = 2 + cols * CELL -- 左右各 1 格内边距
 	if panel_w and panel_w < width then
 		-- 面板太窄，宁可少显示几列（最多放到面板宽度内）
-		cols = math.max(1, math.floor((panel_w - 1) / CELL))
+		cols = math.max(1, math.floor((panel_w - 2) / CELL))
 		rows = math.ceil(count / cols)
-		width = 1 + cols * CELL
-		if panel_h and rows > panel_h then
+		width = 2 + cols * CELL
+		if panel_h and rows * 2 + 1 > panel_h then
 			return nil
 		end
 	end
@@ -69,7 +71,7 @@ function M.layout(editor_w, editor_h, panel_w, panel_h, count, force_vertical)
 		cols = cols,
 		rows = rows,
 		width = width,
-		height = rows,
+		height = rows * 2 + 1,
 	}
 end
 
@@ -230,9 +232,17 @@ function M.update(opts)
 	end
 	local row, col = M.place(editor_w, editor_h, prow, pcol, pwidth, pheight, shape, right_sidebar)
 
+	local vertical = shape.orientation == "vertical"
+	local top_pad = vertical and 1 or 0
+	local row_step = vertical and 2 or 1
+	local total_lines = shape.height
 	local lines, positions = {}, {}
+	for i = 1, total_lines do
+		lines[i] = " "
+	end
 	-- 列优先填充：横排时 rows=1 -> 顺序 1..n；竖排时一行一个（或按行数分列）
 	for r = 1, shape.rows do
+		local line_no = top_pad + (r - 1) * row_step + 1
 		local parts = { " " }
 		local byte_off = 1 -- 0-based：leading space 之后的字节偏移
 		for c = 0, shape.cols - 1 do
@@ -243,7 +253,7 @@ function M.update(opts)
 			if item then
 				local icon = item.icon or "?"
 				positions[#positions + 1] = {
-					row = r,
+					row = line_no,
 					col_start = cell_display_col,
 					col_end = cell_display_col + math.max(0, vim.fn.strdisplaywidth(icon) - 1),
 					idx = idx,
@@ -257,7 +267,10 @@ function M.update(opts)
 				parts[#parts + 1] = "   "
 			end
 		end
-		lines[r] = table.concat(parts)
+		if vertical then
+			parts[#parts + 1] = " "
+		end
+		lines[line_no] = table.concat(parts)
 	end
 
 	local buf = state.buf
