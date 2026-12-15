@@ -95,12 +95,15 @@ if cwin and vim.api.nvim_win_is_valid(cwin) then
 		or (cc.row >= prow + vim.api.nvim_win_get_height(win))
 		or (cc.col + cc.width <= pcol)
 		or (cc.col >= pcol + vim.api.nvim_win_get_width(win))
-	check(outside, "控制浮窗在面板窗口外侧、紧挨边框", vim.inspect({ cc = cc, prow = prow, pcol = pcol }))
+	check(
+		outside,
+		"控制浮窗在面板窗口外侧、紧挨边框",
+		vim.inspect({ cc = cc, prow = prow, pcol = pcol })
+	)
 	local clines = vim.api.nvim_buf_get_lines(dv.controls_bufnr and dv.controls_bufnr() or 0, 0, -1, false)
 	check(#clines >= 1, "控制浮窗有内容")
 	check(winbar:find("_on_control", 1, true) == nil, "float 模式下 winbar 不再重复渲染控制按钮")
 end
-
 
 -- 线程 section：线程行 + 缩进帧行
 vim.api.nvim_set_current_win(win)
@@ -114,6 +117,11 @@ local threads_text = text()
 check(threads_text:find("MainThread", 1, true) ~= nil, "显示线程名")
 check(threads_text:find("\tadd", 1, true) ~= nil, "帧行用 tab 缩进")
 check(threads_text:find("%.py:%d+") ~= nil, "帧行带 path:line", threads_text)
+check(
+	threads_text:find(dv.cfg.icons.pause .. " MainThread", 1, true) ~= nil,
+	"当前线程前面有状态图标",
+	threads_text
+)
 
 -- 作用域 section：<CR> 展开 Locals
 vim.api.nvim_feedkeys("S", "x", false)

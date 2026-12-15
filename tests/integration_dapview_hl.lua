@@ -26,6 +26,11 @@ end
 check(hl("DapViewFileName").link == "Directory", "FileName 回退到 Directory", vim.inspect(hl("DapViewFileName")))
 check(hl("DapViewLineNumber").link == "Number", "LineNumber 回退到 Number", vim.inspect(hl("DapViewLineNumber")))
 check(
+	hl("DapViewPath").link == "String",
+	"Path 用独立的高亮组（不与线程/行号同色）",
+	vim.inspect(hl("DapViewPath"))
+)
+check(
 	hl("DapViewWatchExpr").link == "Type",
 	"Identifier 与 Normal 同色时 WatchExpr 回退到 Type",
 	vim.inspect(hl("DapViewWatchExpr"))
@@ -51,14 +56,12 @@ check(
 	vim.inspect(hl("DapViewThread"))
 )
 
-
 -- 显式 link 指向"看不见"的组时退回回退组，不得让文字隐形
 dv.setup({ highlights = { WatchExpr = { link = "Identifier" }, FileName = { link = "qfFileName" } } })
 local we = vim.api.nvim_get_hl(0, { name = "DapViewWatchExpr", link = true }).link
 check(we ~= "Identifier", "隐形显式 link 被替换", tostring(we))
 local fn = vim.api.nvim_get_hl(0, { name = "DapViewFileName", link = true }).link
 check(fn ~= "qfFileName", "空组显式 link 被替换", tostring(fn))
-
 
 -- section 图标各自有高亮，且前景色互不相同（至少不是全部同色）
 local icon_fgs = {}

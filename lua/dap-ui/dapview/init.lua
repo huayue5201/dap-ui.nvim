@@ -141,6 +141,7 @@ M.cfg = cfg
 local HL_LINKS = {
 	MissingData = { link = "Comment" },
 	FileName = { link = "qfFileName", fallbacks = { "Directory", "Title", "String" } },
+	Path = { link = "String", fallbacks = { "Type", "Special", "Directory", "Title" } },
 	LineNumber = { link = "qfLineNr", fallbacks = { "Number", "LineNr" } },
 	Separator = { link = "Comment" },
 	Thread = { link = "Tag", fallbacks = { "Type", "Function" } },
@@ -721,7 +722,7 @@ local function render_breakpoints()
 		local idx = #lines
 		lines[#lines + 1] = text
 		local p_end = #rpath
-		hls[#hls + 1] = { idx, 0, p_end, "DapViewFileName" }
+		hls[#hls + 1] = { idx, 0, p_end, "DapViewPath" }
 		hls[#hls + 1] = { idx, p_end, p_end + 1 + #tostring(lnum), "DapViewLineNumber" }
 		if bp.enabled == false then
 			hls[#hls + 1] = { idx, 0, #text, "DapViewVirtualText" }
@@ -770,11 +771,9 @@ local function render_threads()
 	for _, t in ipairs(model.threads or {}) do
 		local is_stopped = t.id == stopped_id
 		local name = tostring(t.name or t.id or "?")
-		if is_stopped then
-			name = name .. " " .. cfg.icons.pause
-		end
+		local icon = is_stopped and (cfg.icons.pause .. " ") or ""
 		local idx = #lines
-		lines[#lines + 1] = name
+		lines[#lines + 1] = icon .. name
 		hls[#hls + 1] = { idx, 0, -1, is_stopped and "DapViewThreadStopped" or "DapViewThread" }
 		state.rows[idx + 1] = { kind = "thread", thread = t }
 		if t.id == model.selected_thread then
@@ -799,7 +798,7 @@ local function render_threads()
 						local pend = pstart + #rpath
 						hls[#hls + 1] = { fidx, nstart, nend, "DapViewThread" }
 						if #rpath > 0 then
-							hls[#hls + 1] = { fidx, pstart, pend, "DapViewFileName" }
+							hls[#hls + 1] = { fidx, pstart, pend, "DapViewPath" }
 						end
 						hls[#hls + 1] = { fidx, pend, pend + 1 + #lnum, "DapViewLineNumber" }
 						if f.id == model.selected_frame then
