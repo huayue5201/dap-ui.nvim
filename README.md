@@ -54,6 +54,8 @@
 
 完整按键默认值见 `lua/dap-ui/dapview/init.lua` 的 `DEFAULT_KEYMAPS`，面板内 `g?` 查看动态帮助。
 
+无参启动（`launch` / `launch_default`）按以下优先级决定用哪条配置：**当前项目上次用过的配置 → filetype 绑定配置 → 按语言自动生成 → 弹选择菜单**。所选配置名会在启动通知、状态栏片段与 dapview winbar 状态里显示。
+
 ## 配置示例
 
 ```lua

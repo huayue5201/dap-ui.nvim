@@ -15,7 +15,11 @@ vim.fn.writefile({
 }, script)
 
 core.setup({})
-ui.setup({ defaults = { enabled = false }, panel = { auto_open = true, jump_to_frame = false }, stopped = { jump = false } })
+ui.setup({
+	defaults = { enabled = false },
+	panel = { auto_open = true, jump_to_frame = false },
+	stopped = { jump = false },
+})
 ui.commands()
 
 local failures = {}
@@ -92,9 +96,12 @@ core.on("session.stopped", function()
 	hit = true
 end)
 vim.cmd("DapCoreUI launch Dap UI Test")
-check(vim.wait(20000, function()
-	return hit
-end, 50), "launch command starts session with spaces in name")
+check(
+	vim.wait(20000, function()
+		return hit
+	end, 50),
+	"launch command starts session with spaces in name"
+)
 local _ss = core.snapshot().sessions[1]
 check(_ss and _ss.name == "Dap UI Test", "session name preserved", _ss and _ss.name)
 
@@ -105,7 +112,11 @@ local watch_ok = vim.wait(10000, function()
 	return w[1] and w[1].result and w[1].result.value ~= nil
 end, 50)
 check(watch_ok, "watch command evaluates expression")
-check(tostring(core.watches()[1].result.value) == "4", "watch result s+1 == 4", core.watches()[1].result and core.watches()[1].result.value)
+check(
+	tostring(core.watches()[1].result.value) == "4",
+	"watch result s+1 == 4",
+	core.watches()[1].result and core.watches()[1].result.value
+)
 
 -- 4) 面板命令与断点管理
 vim.cmd("DapCoreUI breakpoint list")
@@ -118,9 +129,12 @@ vim.cmd("DapCoreUI capabilities")
 vim.cmd("DapCoreUI sessions")
 check(ui.panel().model().section == "sessions", "sessions command switches section")
 vim.cmd("DapCoreUI stop")
-check(vim.wait(5000, function()
-	return core.snapshot().phase == "detached"
-end, 50), "stop command terminates session")
+check(
+	vim.wait(5000, function()
+		return core.snapshot().phase == "detached"
+	end, 50),
+	"stop command terminates session"
+)
 
 if #failures > 0 then
 	print("FAILED: " .. table.concat(failures, ", "))

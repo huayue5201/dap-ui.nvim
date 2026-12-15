@@ -313,7 +313,11 @@ describe("dap-ui section 注册表", function()
 end)
 
 describe("examples/embedded 纯函数", function()
-	package.path = "./examples/embedded/lua/?.lua;" .. "./examples/embedded/lua/?/init.lua;" .. "../dap-core.nvim/examples/embedded/lua/?.lua;" .. "../dap-core.nvim/examples/embedded/lua/?/init.lua;" .. package.path
+	package.path = "./examples/embedded/lua/?.lua;"
+		.. "./examples/embedded/lua/?/init.lua;"
+		.. "../dap-core.nvim/examples/embedded/lua/?.lua;"
+		.. "../dap-core.nvim/examples/embedded/lua/?/init.lua;"
+		.. package.path
 	local embedded = require("dap-embedded")
 
 	it("rtt_event 接受字符串与字节数组，channel 默认 0", function()

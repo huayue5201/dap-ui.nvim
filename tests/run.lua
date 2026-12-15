@@ -4,7 +4,19 @@
 -- 这正是 "core 与 UI 分离 + env 注入" 的直接收益。
 
 local here = (arg and arg[0] or ""):match("^(.*)/[^/]+$") or "."
-package.path = here .. "/../lua/?.lua;" .. here .. "/../lua/?/init.lua;" .. here .. "/../../dap-core.nvim/lua/?.lua;" .. here .. "/../../dap-core.nvim/lua/?/init.lua;" .. here .. "/?.lua;" .. here .. "/../?.lua;" .. package.path
+package.path = here
+	.. "/../lua/?.lua;"
+	.. here
+	.. "/../lua/?/init.lua;"
+	.. here
+	.. "/../../dap-core.nvim/lua/?.lua;"
+	.. here
+	.. "/../../dap-core.nvim/lua/?/init.lua;"
+	.. here
+	.. "/?.lua;"
+	.. here
+	.. "/../?.lua;"
+	.. package.path
 
 local pass, fail = 0, 0
 local failures = {}
@@ -114,6 +126,7 @@ for _, spec in ipairs({
 	"spec_ui_tree",
 	"spec_ui_watch",
 	"spec_ux",
+	"spec_launch_order",
 }) do
 	print("# " .. spec)
 	dofile(here .. "/" .. spec .. ".lua")

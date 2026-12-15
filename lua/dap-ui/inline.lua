@@ -228,24 +228,20 @@ local function collect_variables(core, frame, opts, cb)
 		local ordered = {}
 		local pending = #list
 		for _, s in ipairs(list) do
-			core.query(
-				"variables",
-				{ reference = s.variablesReference, count = opts.count or 100 },
-				function(verr, vs)
-					if not verr and type(vs) == "table" then
-						for _, v in ipairs(vs) do
-							if type(v) == "table" and type(v.name) == "string" and not vars[v.name] then
-								vars[v.name] = v
-								ordered[#ordered + 1] = v
-							end
+			core.query("variables", { reference = s.variablesReference, count = opts.count or 100 }, function(verr, vs)
+				if not verr and type(vs) == "table" then
+					for _, v in ipairs(vs) do
+						if type(v) == "table" and type(v.name) == "string" and not vars[v.name] then
+							vars[v.name] = v
+							ordered[#ordered + 1] = v
 						end
 					end
-					pending = pending - 1
-					if pending == 0 then
-						cb(vars, ordered)
-					end
 				end
-			)
+				pending = pending - 1
+				if pending == 0 then
+					cb(vars, ordered)
+				end
+			end)
 		end
 	end)
 end

@@ -73,7 +73,6 @@ local jumped = vim.wait(3000, function()
 end, 20)
 check(jumped, "命中断点后自动聚焦到断点所在行", vim.api.nvim_win_get_cursor(0)[1])
 
-
 local panel = require("dap-ui.panel")
 local split = require("dap-ui.panel.split")
 vim.wait(3000, function()

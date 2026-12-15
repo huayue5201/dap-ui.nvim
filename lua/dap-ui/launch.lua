@@ -230,6 +230,9 @@ function M.run(target, overrides, depth)
 			pcall(function()
 				require("dap-ext.projects").remember(name)
 			end)
+			util.schedule(function()
+				vim.notify("dap-ui: launched " .. name, vim.log.levels.INFO)
+			end)
 		end
 		return session
 	end
@@ -310,9 +313,14 @@ function M.pick_compound(opts)
 	end)
 end
 
---- 无参启动：优先"文件类型绑定的配置"，没有就让用户选。
+--- 无参启动：项目上次用过的配置 → 文件类型绑定 → 按语言自动生成 → 让用户选。
+--- 顺序里"项目记忆"在最前：同一个项目第二次启动不该被 filetype 模板抢走。
 function M.launch_default()
 	local core = require("dap-core")
+	local remembered = M.last_config_name()
+	if remembered then
+		return M.run(remembered)
+	end
 	local config = core.default_configuration()
 	if not config then
 		-- filetype 还没绑过：按语言模板现生成一条（没装对应 adapter 时返回 nil）
@@ -324,10 +332,6 @@ function M.launch_default()
 	end
 	if config then
 		return M.run(config.name)
-	end
-	local remembered = M.last_config_name()
-	if remembered then
-		return M.run(remembered)
 	end
 	return M.pick_and_run()
 end

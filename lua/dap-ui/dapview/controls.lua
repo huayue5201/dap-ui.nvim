@@ -131,7 +131,18 @@ end
 
 --- 纯函数：竖排时把工具条放到主编辑窗口（非 UI 窗口）内，避开它的 winbar。
 --- 主窗口在面板左侧 -> 贴主窗口右上角；在主窗口上方/下方/右侧 -> 贴内容区右上角/右下角。
-function M.place_vertical(main_row, main_col, main_w, main_h, main_winbar_h, panel_row, panel_col, panel_w, panel_h, shape)
+function M.place_vertical(
+	main_row,
+	main_col,
+	main_w,
+	main_h,
+	main_winbar_h,
+	panel_row,
+	panel_col,
+	panel_w,
+	panel_h,
+	shape
+)
 	local w, h = shape.width, shape.height
 	local col = main_col + main_w - w
 	if col < main_col then

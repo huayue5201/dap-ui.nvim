@@ -1078,9 +1078,12 @@ function M.winbar_string(current, status)
 	return table.concat(parts, "")
 end
 
---- 纯函数：状态栏状态文字 + 进度（progress 是 snapshot.progress 的数组）。
-function M.format_status(status, progress)
+--- 纯函数：状态栏状态文字 + 配置名 + 进度（progress 是 snapshot.progress 的数组）。
+function M.format_status(status, progress, name)
 	local out = status or ""
+	if type(name) == "string" and name ~= "" and not out:find(name, 1, true) then
+		out = out ~= "" and (out .. " · " .. name) or name
+	end
 	if type(progress) == "table" and #progress > 0 then
 		local p = progress[1]
 		local pct = tonumber(p.percentage)
@@ -1099,8 +1102,14 @@ function M.refresh_winbar()
 	end
 	local st = state.status
 	local ok, s0 = pcall(snap)
-	if ok and s0 and s0.progress then
-		st = M.format_status(st, s0.progress)
+	if ok and s0 then
+		local active = s0.sessions and s0.sessions[1]
+		local cname = active and active.name or nil
+		if s0.progress then
+			st = M.format_status(st, s0.progress, cname)
+		elseif type(cname) == "string" and cname ~= "" and st and st ~= "" then
+			st = M.format_status(st, nil, cname)
+		end
 	end
 	if cfg.winbar.show then
 		vim.wo[state.win].winbar = M.winbar_string(state.section, st)

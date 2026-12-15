@@ -180,6 +180,19 @@ describe("尼尔森原则相关纯函数", function()
 		assert_eq("编译", dv.format_status("", { { title = "编译" } }))
 	end)
 
+	it("状态文字附带当前配置名", function()
+		assert_eq("Running · Python: Current File", dv.format_status("Running", {}, "Python: Current File"))
+		assert_eq("Paused · Rust: 当前文件", dv.format_status("Paused", nil, "Rust: 当前文件"))
+		assert_eq(
+			"Paused · Rust: 当前文件",
+			dv.format_status("Paused · Rust: 当前文件", nil, "Rust: 当前文件")
+		)
+		assert_eq(
+			"Running · Debug · 下载 42%",
+			dv.format_status("Running", { { title = "下载", percentage = 42.7 } }, "Debug")
+		)
+	end)
+
 	it("错误码翻译成可执行的中文文案", function()
 		local ui2 = require("dap-ui")
 		assert_true(ui2.error_message({ code = "not_stopped" }):find("paused", 1, true))
