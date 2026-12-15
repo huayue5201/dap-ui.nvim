@@ -168,14 +168,6 @@ local cfg = {
 	},
 	layout = "dapview",
 	windows = { size = 0.25, position = "below" },
-	docked = {
-		min_columns = 120,
-		windows = {
-			{ position = "left", size = 0.22, sections = { "scopes", "watches" }, default = "scopes" },
-			{ position = "right", size = 0.25, sections = { "threads", "breakpoints" }, default = "threads" },
-			{ position = "bottom", size = 0.25, sections = { "console", "repl" }, default = "console" },
-		},
-	},
 	icons = DEFAULT_ICONS,
 	keymaps = DEFAULT_KEYMAPS,
 	auto_open = true,
@@ -2284,14 +2276,7 @@ local function split_cmd(pos, size, default_size)
 end
 
 local function open_single(opts)
-	-- 单窗口模式：如果上一次是 docked，重新建一个无 section 限制的 view
 	local model, core = state.model, state.core
-	if state.allowed_sections ~= nil or #views > 1 then
-		state = new_view(nil, cfg.winbar.default_section)
-		state.model = model
-		state.core = core
-		views = { state }
-	end
 	local buf = create_buffer()
 	local anchor = vim.api.nvim_get_current_win()
 	state.anchor = anchor
@@ -2312,50 +2297,6 @@ local function open_single(opts)
 	return win
 end
 
-local function open_docked(opts)
-	local specs = cfg.docked.windows or {}
-	local model, core = state.model, state.core
-	local anchor = vim.api.nvim_get_current_win()
-	local fresh = {}
-	for i, spec in ipairs(specs) do
-		local v = new_view(spec.sections, spec.default)
-		v.model = model
-		v.core = core
-		fresh[i] = v
-	end
-	views = fresh
-	state = views[1]
-	for idx, v in ipairs(views) do
-		local spec = specs[idx]
-		local pos = spec.position or "bottom"
-		if vim.api.nvim_win_is_valid(anchor) then
-			vim.api.nvim_set_current_win(anchor)
-		end
-		vim.cmd(split_cmd(pos, spec.size, cfg.windows.size))
-		local win = vim.api.nvim_get_current_win()
-		with_view(v, function()
-			local buf = create_buffer()
-			vim.api.nvim_win_set_buf(win, buf)
-			setup_win(win, pos)
-			v.win = win
-			v.buf = buf
-			v.open = true
-			v.anchor = anchor
-			v.section = v.section or cfg.winbar.default_section or "watches"
-			-- 确保 section 在该窗口允许列表中
-			if v.allowed_sections and not contains(v.allowed_sections, v.section) then
-				v.section = v.allowed_sections[1] or "watches"
-			end
-			attach_and_switch(v.section)
-		end)
-	end
-	if vim.api.nvim_win_is_valid(anchor) then
-		vim.api.nvim_set_current_win(anchor)
-	end
-	M.render()
-	return views[1] and views[1].win
-end
-
 function M.open(opts)
 	if vim.in_fast_event() then
 		vim.schedule(function()
@@ -2370,10 +2311,6 @@ function M.open(opts)
 	end
 	if not state.model then
 		M.setup(opts.cfg or opts)
-	end
-	local layout = cfg.layout or "dapview"
-	if layout == "docked" and #(cfg.docked.windows or {}) > 0 and vim.o.columns >= (cfg.docked.min_columns or 0) then
-		return open_docked(opts)
 	end
 	return open_single(opts)
 end
@@ -2621,7 +2558,7 @@ function M.section(index)
 	return v and v.section or state.section
 end
 
---- 当前布局里打开的窗口列表（docked 多窗口/测试用）。
+--- 当前打开的 dapview 窗口列表。
 function M.windows()
 	local out = {}
 	for _, v in ipairs(views) do
@@ -2944,17 +2881,8 @@ function M.setup(opts, core)
 	if opts.layout then
 		cfg.layout = opts.layout
 	end
-	if type(opts.docked) == "table" then
-		deep_merge(cfg.docked, opts.docked)
-		if opts.docked.windows then
-			cfg.docked.windows = opts.docked.windows
-		end
-	end
 	if type(opts.dapview) == "table" then
 		deep_merge(cfg, opts.dapview)
-		if type(opts.dapview.docked) == "table" and opts.dapview.docked.windows then
-			cfg.docked.windows = opts.dapview.docked.windows
-		end
 	end
 	if type(opts.layout_opts) == "table" then
 		deep_merge(cfg, opts.layout_opts)

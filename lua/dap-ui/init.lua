@@ -41,9 +41,9 @@ local cfg = {
 	hover = { enabled = true, on_cursor_hold = false },
 	terminal = { enabled = true, height = 10, auto_close = true, keep_focus = false },
 	statusline = true,
-	-- 排布：panel（旧单窗口切 section）| dapview（默认，单窗口 winbar 标签页）| docked（dapview 多窗口停靠布局）
+	-- 排布：panel（旧单窗口切 section）| dapview（默认，单窗口 winbar 标签页）
 	layout = "panel",
-	-- dapview / docked 布局配置
+	-- dapview 布局配置
 	dapview = nil,
 }
 
@@ -521,7 +521,7 @@ function M.show_watch()
 	return panel and panel.show_watch and panel.show_watch() or require("dap-ui.panel").show_watch()
 end
 
---- 面板开关（keymaps 的 toggle_panel 动作走这里，兼容 panel/dapview/docked 布局）。
+--- 面板开关（keymaps 的 toggle_panel 动作走这里，兼容 panel/dapview 布局）。
 function M.toggle_panel()
 	if panel then
 		panel.toggle()
@@ -601,7 +601,7 @@ function M.setup(opts)
 		end
 		popts.layout = cfg.layout
 		local panel_mod = require("dap-ui.panel")
-		if cfg.layout == "dapview" or cfg.layout == "docked" then
+		if cfg.layout == "dapview" then
 			local dopts = type(opts.dapview) == "table" and opts.dapview or {}
 			dopts.layout = cfg.layout
 			panel = require("dap-ui.dapview").setup(dopts, cfg.core or core)

@@ -29,30 +29,12 @@
   dependencies = { "dap-core" },
   config = function()
     require("dap-ui").setup({
-      layout = "dapview", -- "dapview"（单窗口）| "docked"（多窗口并排）| "panel"（旧版）
+      layout = "dapview", -- "dapview"（默认）| "panel"（旧版）
     })
     -- 可选：会话期间键位覆盖
     -- require("dap-ui.session_keys").setup({ disable_lsp = true })
   end,
 },
-```
-
-多窗口并排（类似 vimspector）：把 `layout` 设为 `"docked"`，并在 `dapview.docked.windows` 里声明每个窗口的 `position`（`left`/`right`/`above`/`bottom`）、`size`、`sections`（该窗口可显示的标签页）与 `default`：
-
-```lua
-require("dap-ui").setup({
-  layout = "docked",
-  dapview = {
-    docked = {
-      min_columns = 100, -- 终端宽度不足时自动降级为单窗口 dapview
-      windows = {
-        { position = "left", size = 0.22, sections = { "scopes", "watches" }, default = "scopes" },
-        { position = "right", size = 0.25, sections = { "threads", "breakpoints" }, default = "threads" },
-        { position = "bottom", size = 0.25, sections = { "console", "repl" }, default = "console" },
-      },
-    },
-  },
-})
 ```
 
 `plugin/dap-ui.lua` 会自动注册 `:DapCoreUI` 命令（`vim.g.dap_ui_no_load = 1` 可关闭）。

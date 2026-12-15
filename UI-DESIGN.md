@@ -158,31 +158,10 @@ resize、`wincmd`、`:q`、鼠标选区、搜索全部免费。nvim-dap 的 763 
 JSON 里的 `nil` 和"没提这个 key"是同一件事，靠假值（`""` / `false`）表达又会污染 wire payload，
 所以清空必须显式声明，这是 core 侧的接口约定（`breakpoint.patch` 意图的 `unset`）。
 
-## 5.6a 三种排布（panel / dapview / docked）
+## 5.6a 两种排布（panel / dapview）
 
 - `layout = "panel"`：旧单面板，一个 buffer，`<Tab>` 切 section。
 - `layout = "dapview"`（默认）：单窗口 + winbar 标签页（见 5.6b dapview 排布）。
-- `layout = "docked"`：dapview 的多窗口版本。每个窗口都是一个 dapview 实例，共享同一个
-  `Model`/`snapshot`/事件流，但各自拥有 `win/buf/section/rows/光标位置`；窗口只显示
-  `docked.windows[i].sections` 里的 section，窗口内仍可用标签/键位切换。
-
-```
-dapview = {
-  docked = {
-    min_columns = 100, -- 终端宽度不足时自动降级为单窗口 dapview
-    windows = {
-      { position = "left",  size = 0.22, sections = { "scopes", "watches" }, default = "scopes" },
-      { position = "right", size = 0.25, sections = { "threads", "breakpoints" }, default = "threads" },
-      { position = "bottom", size = 0.25, sections = { "console", "repl" }, default = "console" },
-    },
-  },
-}
-```
-
-- 切换键只影响当前窗口；`:DapCoreUI open <section>` 会切到包含该 section 的窗口并聚焦它（`panel.show/focus`）。
-- 控制浮条锚定第一个 dock 窗口；关闭时把所有 dock 窗口一起关掉，恢复原布局。
-- 窄屏（`vim.o.columns < min_columns`）自动退回单窗口 dapview。
-- 旧的 `layout = "split"` 与 `panel/split.lua` 已移除。
 
 ## 5.6b 会话 section / 断点分组 / 输出独立窗口（已落地）
 
@@ -352,7 +331,7 @@ AI 侧：它拿到的是同一份 `snapshot()`，能做的操作正好是 `apply
 - `rows(st, snap) -> { { id, kind, text, hl?, depth?, node? } }` —— 纯函数，不碰窗口
 - `on_select(row, ctx)` / `keys = { lhs = function(row, ctx) end }` —— ctx 里有 `core/model/panel/view`
 
-渲染路径：`panel` 把 section 加进动态 `SECTIONS`（内置 + 注册表）；`dapview`（含 docked）通过 `panel/sections.lua` 注册表读取自定义 section（`rows(st, snap)`、`on_select`、`keys`、`visible`）。面板仍然只认"行"（id/kind/text），不认是谁注册的。
+渲染路径：`panel` 把 section 加进动态 `SECTIONS`（内置 + 注册表）；`dapview` 通过 `panel/sections.lua` 注册表读取自定义 section（`rows(st, snap)`、`on_select`、`keys`、`visible`）。面板仍然只认"行"（id/kind/text），不认是谁注册的。
 
 流窗口（`dap-ui/stream.lua`）的约束：
 - 追加是**批量**的：`append` 只入队 + 一次 `vim.schedule`，`flush` 用一次
@@ -380,7 +359,7 @@ AI 侧：它拿到的是同一份 `snapshot()`，能做的操作正好是 `apply
 - 键位：section 切换 `W/S/E/B/T/R/K/C`，通用 `]v/[v/[V/]V/g?/q`，其余同 nvim-dap-view 默认
   （watches: `<CR> a e d c i`；scopes: `<CR> s`；breakpoints: `<CR> i d s m`；exceptions: `<CR> s x`；threads: `<CR>`；sessions: `<CR>`）。
 - 状态存储仍是 dap-ui 的 `panel/model.lua`（线程/帧/作用域/变量/监视/console/分页/展开），
-  所以与 `panel`/`docked`/`dapview` 共用同一套 core 投影，切换排布不改 core。REPL section 复用 `dap-ui/repl.lua` 的持久 buffer，
+  所以与 `panel`/`dapview` 共用同一套 core 投影，切换排布不改 core。REPL section 复用 `dap-ui/repl.lua` 的持久 buffer，
   通过 `repl.open{ win = <主窗口>, no_winbar = true }` 嵌在同一个窗口里显示。
 - 测试：`tests/spec_dapview.lua`（winbar 字符串、section 列表、配置合并）；真实 TUI 在 Rust 工程验证过
   winbar 标签、线程树、作用域展开、监视 `a + b = 5`、异常 filter 列表、断点行、会话列表与 console。
