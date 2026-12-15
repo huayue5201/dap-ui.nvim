@@ -88,7 +88,7 @@ function M.open(name, opts)
 	local win = vim.api.nvim_get_current_win()
 	vim.api.nvim_win_set_buf(win, buf)
 	vim.wo[win].winfixheight = true
-	vim.wo[win].winbar = opts.title and (" " .. opts.title) or (" " .. tostring(name))
+	vim.wo[win].winbar = "" .. (opts.title or tostring(name))
 	vim.bo[buf].modifiable = true
 	vim.api.nvim_set_current_win(anchor)
 	pcall(vim.api.nvim_set_current_win, win)

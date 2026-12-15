@@ -23,12 +23,12 @@ local BASE_SECTIONS = { "stack", "breakpoints", "watch", "sessions", "modules", 
 -- 存成同一张表（原地改内容），winbar/点击回调里引用的都是这张表。
 local SECTIONS = {}
 local TITLES = {
-	stack = "Stack",
-	breakpoints = "Breakpoints",
-	watch = "Watches",
-	sessions = "Sessions",
-	modules = "Modules",
-	console = "Console",
+	stack = "󰆧 Stack",
+	breakpoints = "● Breakpoints",
+	watch = "󰈈 Watches",
+	sessions = "󰘬 Sessions",
+	modules = "󰆧 Modules",
+	console = "󰆍 Console",
 }
 
 local function refresh_sections()

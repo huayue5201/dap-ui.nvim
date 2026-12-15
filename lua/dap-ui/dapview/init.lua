@@ -45,6 +45,14 @@ local DEFAULT_ICONS = {
 	step_out = "",
 	step_over = "",
 	terminate = "",
+	watches = "󰈈",
+	scopes = "󰆧",
+	exceptions = "󰀪",
+	breakpoints = "●",
+	threads = "󰆈",
+	repl = "󰞋",
+	sessions = "󰘬",
+	console = "󰆍",
 }
 
 local DEFAULT_SECTIONS = {
@@ -859,7 +867,8 @@ local function section_list()
 	for _, name in ipairs(cfg.winbar.sections or {}) do
 		local s = section_config(name)
 		if s then
-			list[#list + 1] = { name = name, label = s.label or name, keymap = s.keymap }
+			local icon = cfg.icons[name] or ""
+			list[#list + 1] = { name = name, label = s.label or name, icon = icon, keymap = s.keymap }
 		end
 	end
 	return list
@@ -909,6 +918,10 @@ function M.winbar_string(current, status)
 		local label = s.label
 		if type(label) == "function" then
 			label = label()
+		end
+		local icon = s.icon
+		if icon and icon ~= "" then
+			label = icon .. " " .. label
 		end
 		local desc = " " .. label .. " "
 		if cfg.winbar.show_keymap_hints and s.keymap then

@@ -54,7 +54,7 @@ function M.open(opts)
 	local win = vim.api.nvim_get_current_win()
 	vim.api.nvim_win_set_buf(win, buf)
 	vim.wo[win].winfixheight = true
-	vim.wo[win].winbar = " Wire log"
+	vim.wo[win].winbar = "󰆍 Wire log"
 	vim.keymap.set("n", "r", function()
 		render()
 	end, { buffer = buf, silent = true, desc = "dap-ui: refresh log" })

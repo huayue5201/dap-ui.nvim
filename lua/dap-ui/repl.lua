@@ -378,7 +378,7 @@ function M.open(opts)
 		vim.api.nvim_win_set_buf(win, buf)
 		vim.wo[win].winfixheight = true
 		if not opts.no_winbar then
-			vim.wo[win].winbar = " REPL"
+			vim.wo[win].winbar = "󰞋 REPL"
 		end
 		vim.api.nvim_set_current_win(anchor)
 		vim.api.nvim_set_current_win(win)

@@ -21,10 +21,10 @@ M.GROUPS = {
 }
 
 local TITLES = {
-	stack = "Stack",
-	watch = "Watches",
-	breakpoints = "Breakpoints",
-	console = "Console",
+	stack = "󰆧 Stack",
+	watch = "󰈈 Watches",
+	breakpoints = "● Breakpoints",
+	console = "󰆍 Console",
 }
 
 local function title_of(name)
