@@ -95,7 +95,7 @@ clear, `y` copy, `w` add watch.
 
 Optional global keymaps (see README; not applied by default). Two layers:
   hot  (<leader>d*): continue dr, stop ds, pause dp, step over dn,
-                     step into di, step out do, breakpoint db, run-to-cursor dR,
+                     step into di, step out do, breakpoint db, run-to-cursor dc,
                      panel du, help d?
   cold (<localleader>d*): restart dX, launch-last dL, goto-line dg,
                      step-into-target dt, views dv*, logs dvl/dvL, watch dw,
