@@ -394,7 +394,7 @@ function M.eval_expression()
 	if expr and expr ~= "" then
 		ui().repl(expr)
 	else
-		M.list_breakpoints()
+		notify("no expression under cursor (select text or move onto an identifier)")
 	end
 end
 
@@ -509,19 +509,38 @@ function M.memory(expr_or_address)
 	end
 end
 
-function M.sessions()
+--- Dispatch a subcommand (the `:DapCoreUI` command entry point).
+local KNOWN_SECTIONS = {
+	watches = true,
+	scopes = true,
+	exceptions = true,
+	breakpoints = true,
+	threads = true,
+	disasm = true,
+	memory = true,
+	repl = true,
+	sessions = true,
+	console = true,
+}
+
+local function open_section(name)
 	local panel = require("dap-ui.panel")
 	if not panel.is_open() then
 		panel.open()
 	end
 	local model = panel.model()
 	if model then
-		model:set_section("sessions")
-		model:_changed()
+		model:set_section(name)
+		if model._changed then
+			model:_changed()
+		end
 	end
 end
 
---- Dispatch a subcommand (the `:DapCoreUI` command entry point).
+function M.sessions()
+	open_section("sessions")
+end
+
 function M.dispatch(fargs, raw)
 	raw = raw ~= "" and raw or "toggle"
 	local a = vim.split(raw, "%s+", { trimempty = true })
@@ -544,7 +563,16 @@ function M.dispatch(fargs, raw)
 			u.refresh()
 		end,
 		open = function()
-			require("dap-ui.panel").open()
+			local section = rest and rest:match("^%S+") or nil
+			if section and section ~= "" then
+				if not KNOWN_SECTIONS[section] then
+					notify("unknown section: " .. section, vim.log.levels.WARN)
+					return
+				end
+				open_section(section)
+			else
+				require("dap-ui.panel").open()
+			end
 		end,
 		close = function()
 			require("dap-ui.panel").close()
@@ -620,7 +648,7 @@ function M.dispatch(fargs, raw)
 		["exception-info"] = function()
 			u.exception_info()
 		end,
-		goto = function()
+		["goto"] = function()
 			u.goto_targets(tonumber(rest))
 		end,
 		completions = function()

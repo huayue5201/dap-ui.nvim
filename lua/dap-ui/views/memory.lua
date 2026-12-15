@@ -74,10 +74,55 @@ local function addr_text(addr)
 	return type(addr) == "number" and string.format("0x%x", addr) or tostring(addr)
 end
 
---- 读内存并更新 state。opts: { address?, count?, session_id?, on_done? }
+--- 读内存并更新 state。opts: { address?, expression?, count?, session_id?, on_done? }
 function M.refresh(o)
 	o = o or {}
 	local core = require("dap-core")
+	if o.expression and o.expression ~= "" and o.address == nil then
+		local expr = o.expression
+		local panel = require("dap-ui.panel")
+		local model = panel.model and panel.model()
+		state.loading = true
+		state.error = nil
+		M.notify_changed()
+		core.query("evaluate", {
+			expression = expr,
+			frame_id = model and model.selected_frame or nil,
+			context = "watch",
+			session_id = o.session_id,
+		}, function(err, body)
+			schedule(function()
+				if err then
+					state.loading = false
+					state.error = tostring(err.message or err.code or err)
+					M.notify_changed()
+					if o.on_done then
+						o.on_done(state)
+					end
+					return
+				end
+				local result = body and body.result or ""
+				local hex = tostring(result):match("0[xX]%x+")
+				if not hex then
+					state.loading = false
+					state.error = ("cannot resolve an address from %s (got: %s)"):format(expr, tostring(result))
+					M.notify_changed()
+					if o.on_done then
+						o.on_done(state)
+					end
+					return
+				end
+				local next_opts = {}
+				for k, v in pairs(o) do
+					next_opts[k] = v
+				end
+				next_opts.expression = nil
+				next_opts.address = hex
+				M.refresh(next_opts)
+			end)
+		end)
+		return true
+	end
 	local address = o.address
 	if address ~= nil then
 		address = parse_address(address)
