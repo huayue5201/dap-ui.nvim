@@ -38,6 +38,8 @@ local function sections_registry()
 	return nil
 end
 
+local snap
+
 local function custom_def(name)
 	local reg = sections_registry()
 	if not reg then
@@ -48,6 +50,19 @@ local function custom_def(name)
 		return def
 	end
 	return nil
+end
+
+--- 自定义 section 的 visible 钩子：没有定义或返回 true 才算可见。
+local function custom_visible(name)
+	local def = custom_def(name)
+	if not def then
+		return true
+	end
+	if type(def.visible) ~= "function" then
+		return true
+	end
+	local ok, res = pcall(def.visible, {}, snap())
+	return ok and res ~= false
 end
 
 local DEFAULT_ICONS = {
@@ -95,7 +110,7 @@ local DEFAULT_SECTIONS = {
 }
 
 local DEFAULT_KEYMAPS = {
-	threads = { jump_to_frame = { "<CR>", "<2-LeftMouse>" } },
+	threads = { jump_to_frame = { "<CR>", "<2-LeftMouse>" }, exclude_caller = "x" },
 	scopes = {
 		toggle = { "<CR>", "<2-LeftMouse>" },
 		set_value = "s",
@@ -473,7 +488,7 @@ local function width_or_height(size, total, vertical)
 end
 
 --- 取得当前会话快照。
-local function snap()
+snap = function()
 	local ok, s = pcall(core_mod.snapshot)
 	if ok and type(s) == "table" then
 		return s
@@ -886,6 +901,12 @@ local function render_threads()
 						local text = "\t" .. marker .. name_part .. "\t" .. rpath .. ":" .. lnum
 						local fidx = #lines
 						lines[#lines + 1] = text
+						local excluded_ok, js_excluded = pcall(function()
+							return require("dap-ext.js_debug").is_excluded(f, frames and frames[1])
+						end)
+						if excluded_ok and js_excluded then
+							hls[#hls + 1] = { fidx, 0, -1, "DapViewFunctionDim" }
+						end
 						if selected and #icon > 0 then
 							hls[#hls + 1] = { fidx, 1, 1 + #icon, "DapViewThreadStopped" }
 						end
@@ -1087,6 +1108,17 @@ function M.render()
 			vim.api.nvim_win_set_buf(state.win, state.buf)
 		end
 		local key = state.section or cfg.winbar.default_section
+		if custom_def(key) and not custom_visible(key) then
+			local fallback
+			for _, item in ipairs(section_list()) do
+				fallback = item.name
+				break
+			end
+			if fallback and fallback ~= key then
+				state.section = fallback
+				key = fallback
+			end
+		end
 		local r = renderers[key]
 		if r then
 			r()
@@ -1125,7 +1157,7 @@ local function section_list()
 	local list = {}
 	for _, name in ipairs(cfg.winbar.sections or {}) do
 		local s = section_config(name)
-		if s then
+		if s and custom_visible(name) then
 			local icon = cfg.icons[name] or ""
 			list[#list + 1] = { name = name, label = s.label or name, icon = icon, keymap = s.keymap }
 		end
@@ -1811,6 +1843,46 @@ local function attach_switch_keys(buf)
 	end, "dap-view: close")
 end
 
+local function toggle_excluded_caller()
+	local row = current_row()
+	if not row or row.kind ~= "frame" then
+		vim.notify("dap-ui: put the cursor on a stack frame", vim.log.levels.INFO)
+		return
+	end
+	local ok, js = pcall(require, "dap-ext.js_debug")
+	if not ok or not js then
+		vim.notify("dap-ui: excluded callers are not available", vim.log.levels.WARN)
+		return
+	end
+	local s = snap()
+	local session = current_session(s)
+	local frames = state.model and state.model.frames
+	local top = frames and frames[1]
+	if not session or not top then
+		vim.notify("dap-ui: no stack frames to exclude", vim.log.levels.INFO)
+		return
+	end
+	if not js.adapter_is_js(session.adapter) then
+		vim.notify("dap-ui: excluded callers are only supported by the JavaScript debug adapter", vim.log.levels.INFO)
+		return
+	end
+	local action, err = js.toggle(state.core, {
+		caller = row.frame,
+		target = top,
+		session = session,
+		sessions = s.sessions or { session },
+	})
+	if err == "top_caller" then
+		vim.notify("dap-ui: cannot exclude the top caller", vim.log.levels.INFO)
+		return
+	elseif err then
+		vim.notify("dap-ui: cannot exclude caller (" .. tostring(err) .. ")", vim.log.levels.WARN)
+		return
+	end
+	M.render()
+	return action
+end
+
 local function attach_section_keys(buf)
 	attach_switch_keys(buf)
 	if state.section == "threads" then
@@ -1820,6 +1892,9 @@ local function attach_section_keys(buf)
 				jump_to_frame(row)
 			end
 		end, "dap-view: jump to frame")
+		if cfg.keymaps.threads.exclude_caller then
+			map(buf, "n", cfg.keymaps.threads.exclude_caller, toggle_excluded_caller, "dap-view: exclude caller")
+		end
 	elseif state.section == "scopes" then
 		map(buf, "n", cfg.keymaps.scopes.toggle, toggle_variable_or_scope, "dap-view: expand/collapse")
 		map(buf, "n", cfg.keymaps.scopes.set_value, set_variable_value, "dap-view: set variable value")
@@ -2573,6 +2648,9 @@ function M.setup(opts, core)
 		end)
 		controls_mod.setup({ refresh = M.refresh_controls })
 	end
+	pcall(function()
+		require("dap-ext.js_debug").attach(state.core)
+	end)
 	return M
 end
 

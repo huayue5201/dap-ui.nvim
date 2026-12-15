@@ -168,4 +168,33 @@ describe("dapview", function()
 		assert_true(type(dv.cfg.icons.pending) == "string")
 		assert_true(type(model) == "table")
 	end)
+	it("自定义 section 的 visible 条件为 false 时从标签列表隐藏", function()
+		reset_cfg()
+		local sections = require("dap-ui.panel.sections")
+		local shown = false
+		sections.register({
+			name = "condview",
+			title = "Conditional",
+			rows = function()
+				return {}
+			end,
+			visible = function()
+				return shown
+			end,
+		})
+		dv.cfg.winbar.sections = { "watches", "condview", "threads" }
+		local names = {}
+		for _, item in ipairs(dv.section_list()) do
+			names[#names + 1] = item.name
+		end
+		assert_eq("watches,threads", table.concat(names, ","))
+		shown = true
+		names = {}
+		for _, item in ipairs(dv.section_list()) do
+			names[#names + 1] = item.name
+		end
+		assert_eq("watches,condview,threads", table.concat(names, ","))
+		sections.clear()
+		reset_cfg()
+	end)
 end)
