@@ -1,0 +1,107 @@
+# dap-ui.nvim
+
+`dap-core.nvim` 的调试 UI 插件（与 core 分仓库；只依赖 core 的公开 API）。
+
+- 复刻 nvim-dap-view 的单窗口 + winbar 标签页布局（`layout = "dapview"`，默认）：
+  Watches / Scopes / Exceptions / Breakpoints / Threads / REPL / Sessions / Console，支持鼠标点击标签与控制按钮
+- 断点 sign（状态与断点类型分色、整行高亮、行尾条件/命中/日志摘要、命中次数）、停住行高亮、行内值（inline values）
+- hover 求值（`K` 第二次进入浮窗、`<CR>` 展开子变量）、REPL buffer（历史/补全/持久）、监视表达式、
+  反汇编/内存 section、异常断点与断点编辑表单、异常/跳转/补全/读内存入口、集成终端输出、流窗口、日志窗口、状态栏片段
+- 命令 `:DapCoreUI ...` 覆盖全部功能（表单/控制/断点管理），用户只需映射按键
+- 可选：`dap-ui.session_keys.setup{...}` 在调试期间临时覆盖 `K` / `[d]` / 方向键，结束后恢复
+
+## 安装
+
+依赖 `dap-core.nvim`（放在同一目录或用你的插件管理器声明依赖）：
+
+```lua
+-- lazy.nvim
+{
+  dir = "~/neovim-plugins/dap-core.nvim", -- 或从 git 安装
+  name = "dap-core",
+  lazy = false,
+},
+{
+  dir = "~/neovim-plugins/dap-ui.nvim",
+  name = "dap-ui",
+  lazy = false,
+  dependencies = { "dap-core" },
+  config = function()
+    require("dap-ui").setup({
+      layout = "dapview", -- "dapview"（默认）| "split" | "panel"
+    })
+    -- 可选：会话期间键位覆盖
+    -- require("dap-ui.session_keys").setup({ disable_lsp = true })
+  end,
+},
+```
+
+`plugin/dap-ui.lua` 会自动注册 `:DapCoreUI` 命令（`vim.g.dap_ui_no_load = 1` 可关闭）。
+
+## 命令（`:DapCoreUI`）
+
+自己映射按键即可，例如：
+`vim.keymap.set("n", "<leader>db", "<cmd>DapCoreUI toggle-breakpoint<CR>")`。
+
+| 分类 | 子命令 |
+|---|---|
+| 断点 | `breakpoint conditional \| column \| quick-column \| function \| data \| hardware \| exception \| toggle \| delete \| select-delete \| list \| quickfix \| clear \| edit` |
+| 断点开关 | `toggle-breakpoint`（当前行加/删行断点） |
+| 控制 | `continue \| start \| pause \| stop \| terminate \| restart \| step-over \| step-into \| step-out \| step-back \| run-to-cursor \| step-target` |
+| 启动 | `launch [名字] \| launch-last \| config \| compound [名字] \| discover` |
+| 执行/UI | `eval \| hover \| capabilities \| goto-line [行] \| goto <目标> \| watch [表达式] \| memory [地址/表达式] \| repl \| repl-buf \| log \| log-level [级别] \| sessions \| frame up\|down \| open \| close \| panel \| toggle \| enable \| disable \| refresh \| disasm \| modules [modules\|sources] \| stream [名字] \| exception-info \| completions [文本] \| console-win` |
+
+完整按键默认值见 `lua/dap-ui/dapview/init.lua` 的 `DEFAULT_KEYMAPS`，面板内 `g?` 查看动态帮助。
+
+## 配置示例
+
+```lua
+require("dap-ui").setup({
+  layout = "dapview",
+  defaults = { enabled = true, discover = true, filetypes = true }, -- launch.json 自动发现 + filetype 默认配置
+  views = { disasm = true, memory = true, count = 40, bytes = 256 },
+  signs = {
+    enabled = true,
+    icons = {
+      verified = "●", pending = "◐", rejected = "✕", error = "!", unsupported = "⊘", disabled = "○",
+      kinds = { column = "▏", ["function"] = "ƒ", data = "◆", instruction = "⌁", exception = "!" },
+    },
+    highlights = {
+      verified = "#FF0000", pending = "#9370DB", rejected = "#8B8B7A",
+      line = { bg = "#5a3c3c" }, vtext = { link = "Comment" },
+    },
+    line_highlight = { enabled = true, hl = "DapCoreBreakpointLine", priority = 10 },
+    vtext = { cond_prefix = "cond: ", hit_prefix = "hit: ", log_prefix = "log: " },
+  },
+  stopped = { enabled = true, jump = false, hl_group = "DapCoreStoppedLine", highlight = { bg = "#4C4C19" }, priority = 200 },
+  inline = { enabled = true, scope = "loc", max = 20, count = 100 },
+  hover = { enabled = true, on_cursor_hold = false },
+  terminal = { enabled = true, height = 10, split = "botright", auto_close = true, keep_focus = false },
+  statusline = true,
+  dapview = {
+    auto_open = true,
+    windows = { position = "below", size = 0.25 },
+    winbar = {
+      sections = { "watches", "scopes", "exceptions", "breakpoints", "threads", "repl", "sessions", "console" },
+      default_section = "watches",
+      show_keymap_hints = true,
+      controls = { enabled = true, position = "right" }, -- 鼠标点击：继续/单步/重启/终止
+    },
+    keymaps = { console = { clear = "c", copy_value = "y", filter = "/" } },
+  },
+})
+vim.opt.statusline:append("%{v:lua.require'dap-ui'.status()}")
+```
+
+颜色也可写成 `"SomeGroup"` 或 `{ fg = ..., bg = ..., bold = ... }`；`signs.highlights` 的逻辑名有
+`verified/pending/rejected/error/unsupported/disabled/count/vtext/line/kind_column/kind_function/kind_data/kind_instruction/kind_exception`。
+
+扩展点：`require("dap-ui").register_section{ name, title, group = "left"|"right"|"bottom", rows = fn(st, snap), on_select = fn(row), keys = { lhs = fn } }`；
+命名流窗口 `require("dap-ui.streams").open/append`；示例见 `examples/embedded`。
+
+## 测试
+
+```bash
+./scripts/test.sh            # 单测 + 全部集成（需要 ../dap-core.nvim）
+./scripts/test.sh unit
+```

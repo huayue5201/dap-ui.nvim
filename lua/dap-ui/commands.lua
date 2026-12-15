@@ -1,0 +1,839 @@
+-- dap-ui/commands.lua
+-- User-facing commands and prompt forms for dap-ui. All state changes go through
+-- public dap-core intents/queries; nothing here touches dap-core internals.
+local M = {}
+
+local function core()
+	return require("dap-core")
+end
+
+local function ui()
+	return require("dap-ui")
+end
+
+local function notify(msg, level)
+	vim.notify("dap-ui: " .. msg, level or vim.log.levels.INFO)
+end
+
+local function apply(intent, prefix)
+	local res, err = ui().apply(intent)
+	if err then
+		notify((prefix and (prefix .. ": ") or "") .. tostring(err.message or err.code or err), vim.log.levels.WARN)
+		return nil
+	end
+	return res
+end
+
+local function snapshot()
+	return core().snapshot()
+end
+
+local function buf_path()
+	return vim.api.nvim_buf_get_name(0)
+end
+
+local function cur_line()
+	return vim.api.nvim_win_get_cursor(0)[1]
+end
+
+local function prompt(opts)
+	require("dap-ui.prompt").open(opts)
+end
+
+local function bps_at(path, line)
+	local out = {}
+	for _, bp in ipairs(snapshot().breakpoints.list or {}) do
+		local p = bp.payload or {}
+		if p.source and p.source.path == path and p.line == line then
+			out[#out + 1] = bp
+		end
+	end
+	return out
+end
+
+local function source_bp_at(path, line)
+	for _, bp in ipairs(bps_at(path, line)) do
+		if bp.kind == "source" then
+			return bp
+		end
+	end
+end
+
+local function need_file()
+	local path = buf_path()
+	if path == "" then
+		notify("buffer has no file name; cannot place a breakpoint here", vim.log.levels.WARN)
+		return nil
+	end
+	return path
+end
+
+--- Conditional / hit-count / logpoint on the current line: patch existing source bp or add one.
+function M.conditional_breakpoint()
+	local path = need_file()
+	if not path then
+		return
+	end
+	local line = cur_line()
+	local existing = source_bp_at(path, line)
+	local p = existing and existing.payload or {}
+	prompt({
+		title = "Breakpoint: " .. vim.fn.fnamemodify(path, ":t") .. ":" .. line,
+		fields = {
+			{ key = "condition", label = "Condition (optional)", default = p.condition or "" },
+			{ key = "hit_condition", label = "Hit count (optional)", default = p.hit_condition or "" },
+			{ key = "log_message", label = "Log message (optional)", default = p.log_message or "" },
+		},
+		on_submit = function(v)
+			local condition = v.condition ~= "" and v.condition or nil
+			local hit = v.hit_condition ~= "" and v.hit_condition or nil
+			if hit and not tonumber(hit) then
+				notify("hit count must be a number", vim.log.levels.ERROR)
+				return
+			end
+			local log = v.log_message ~= "" and v.log_message or nil
+			if existing then
+				local unset = {}
+				if condition == nil then
+					unset[#unset + 1] = "condition"
+				end
+				if hit == nil then
+					unset[#unset + 1] = "hit_condition"
+				end
+				if log == nil then
+					unset[#unset + 1] = "log_message"
+				end
+				apply({
+					type = "breakpoint.patch",
+					id = existing.id,
+					payload = { condition = condition, hit_condition = hit, log_message = log },
+					unset = unset,
+				}, "breakpoint")
+			else
+				apply({
+					type = "breakpoint.add",
+					kind = "source",
+					payload = {
+						source = { path = path },
+						line = line,
+						condition = condition,
+						hit_condition = hit,
+						log_message = log,
+					},
+				}, "breakpoint")
+			end
+		end,
+	})
+end
+
+--- Column breakpoint. quick=true uses the cursor column directly.
+function M.column_breakpoint(quick)
+	local path = need_file()
+	if not path then
+		return
+	end
+	local line = cur_line()
+	if quick then
+		local col = vim.fn.col(".")
+		apply({
+			type = "breakpoint.add_at",
+			kind = "column",
+			anchor = { path = path, line = line, column = col },
+		}, "column breakpoint")
+		return
+	end
+	prompt({
+		title = "Column breakpoint: " .. vim.fn.fnamemodify(path, ":t") .. ":" .. line,
+		fields = {
+			{ key = "column", label = "Column (required)", default = tostring(vim.fn.col(".")) },
+			{ key = "condition", label = "Condition (optional)", default = "" },
+			{ key = "hit_condition", label = "Hit count (optional)", default = "" },
+		},
+		on_submit = function(v)
+			local col = tonumber(v.column)
+			if not col or col < 1 then
+				notify("column must be >= 1", vim.log.levels.ERROR)
+				return
+			end
+			apply({
+				type = "breakpoint.add_at",
+				kind = "column",
+				anchor = { path = path, line = line, column = col },
+				payload = {
+					condition = v.condition ~= "" and v.condition or nil,
+					hit_condition = v.hit_condition ~= "" and v.hit_condition or nil,
+				},
+			}, "column breakpoint")
+		end,
+	})
+end
+
+function M.function_breakpoint()
+	prompt({
+		title = "Function breakpoint",
+		fields = {
+			{ key = "name", label = "Function name (required)", default = "" },
+			{ key = "condition", label = "Condition (optional)", default = "" },
+			{ key = "hit_condition", label = "Hit count (optional)", default = "" },
+		},
+		on_submit = function(v)
+			if v.name == "" then
+				notify("function name cannot be empty", vim.log.levels.ERROR)
+				return
+			end
+			apply({
+				type = "breakpoint.add",
+				kind = "function",
+				payload = {
+					name = v.name,
+					condition = v.condition ~= "" and v.condition or nil,
+					hit_condition = v.hit_condition ~= "" and v.hit_condition or nil,
+				},
+			}, "function breakpoint")
+		end,
+	})
+end
+
+function M.data_breakpoint()
+	prompt({
+		title = "Data breakpoint (write watch)",
+		fields = {
+			{ key = "name", label = "Variable/expression (required)", default = "" },
+			{ key = "access_type", label = "Access type (write/read/readWrite)", default = "write" },
+			{ key = "condition", label = "Condition (optional)", default = "" },
+			{ key = "hit_condition", label = "Hit count (optional)", default = "" },
+		},
+		on_submit = function(v)
+			if v.name == "" then
+				notify("variable name cannot be empty", vim.log.levels.ERROR)
+				return
+			end
+			local ok, res, err = pcall(function()
+				return core().query(
+					"data_breakpoint_info",
+					{ variables_reference = 0, name = v.name },
+					function(e, body)
+						if e then
+							notify(tostring(e.message or e.code or e), vim.log.levels.WARN)
+							return
+						end
+						if not (body and body.dataId) then
+							notify("adapter returned no dataId for " .. v.name, vim.log.levels.WARN)
+							return
+						end
+						apply({
+							type = "breakpoint.add",
+							kind = "data",
+							payload = {
+								data_id = body.dataId,
+								access_type = v.access_type ~= "" and v.access_type or "write",
+								condition = v.condition ~= "" and v.condition or nil,
+								hit_condition = v.hit_condition ~= "" and v.hit_condition or nil,
+								label = body.description or v.name,
+							},
+						}, "data breakpoint")
+					end
+				)
+			end)
+			if not ok then
+				notify(tostring(res), vim.log.levels.WARN)
+			elseif err then
+				notify(tostring(err.message or err.code or err), vim.log.levels.WARN)
+			end
+		end,
+	})
+end
+
+function M.hardware_breakpoint()
+	prompt({
+		title = "Hardware breakpoint",
+		fields = {
+			{ key = "address", label = "Address/expression (required)", default = "" },
+			{ key = "access", label = "Access (execute/read/write/readWrite)", default = "execute" },
+			{ key = "offset", label = "Offset (optional)", default = "0" },
+			{ key = "condition", label = "Condition (optional)", default = "" },
+			{ key = "hit_condition", label = "Hit count (optional)", default = "" },
+		},
+		on_submit = function(v)
+			if v.address == "" then
+				notify("address cannot be empty", vim.log.levels.ERROR)
+				return
+			end
+			local payload = {
+				instruction_reference = v.address,
+				access_type = v.access ~= "" and v.access or "execute",
+				condition = v.condition ~= "" and v.condition or nil,
+				hit_condition = v.hit_condition ~= "" and v.hit_condition or nil,
+			}
+			local off = tonumber(v.offset)
+			if off and off ~= 0 then
+				payload.offset = off
+			end
+			apply({ type = "breakpoint.add", kind = "instruction", payload = payload }, "hardware breakpoint")
+		end,
+	})
+end
+
+function M.exception_breakpoint()
+	return ui().exceptions()
+end
+
+function M.delete_at_cursor()
+	local path = need_file()
+	if not path then
+		return
+	end
+	local list = bps_at(path, cur_line())
+	if #list == 0 then
+		notify("no breakpoint on this line")
+		return
+	end
+	for _, bp in ipairs(list) do
+		apply({ type = "breakpoint.remove", id = bp.id }, "breakpoint")
+	end
+end
+
+function M.toggle_at_cursor()
+	local path = need_file()
+	if not path then
+		return
+	end
+	local list = bps_at(path, cur_line())
+	if #list == 0 then
+		notify("no breakpoint on this line")
+		return
+	end
+	apply({ type = "breakpoint.toggle", id = list[1].id }, "breakpoint")
+end
+
+function M.select_delete()
+	local list = snapshot().breakpoints.list or {}
+	if #list == 0 then
+		notify("no breakpoints")
+		return
+	end
+	local items = {}
+	for _, bp in ipairs(list) do
+		local p = bp.payload or {}
+		local loc = p.source and (p.source.path .. ":" .. tostring(p.line or ""))
+			or (p.name or p.data_id or p.instruction_reference or p.filter or p.label or bp.id)
+		items[#items + 1] = {
+			id = bp.id,
+			label = ("[%s] %s %s"):format(bp.kind or "?", loc, bp.enabled == false and "(disabled)" or ""),
+		}
+	end
+	vim.ui.select(items, {
+		prompt = "Delete which breakpoint:",
+		format_item = function(item)
+			return item.label
+		end,
+	}, function(choice)
+		if choice then
+			apply({ type = "breakpoint.remove", id = choice.id }, "breakpoint")
+		end
+	end)
+end
+
+function M.list_breakpoints()
+	local panel = require("dap-ui.panel")
+	if not panel.is_open() then
+		panel.open()
+	end
+	local model = panel.model()
+	if model then
+		model:set_section("breakpoints")
+		model:_changed()
+	end
+end
+
+function M.quickfix_breakpoints()
+	local list = snapshot().breakpoints.list or {}
+	local qf = {}
+	for _, bp in ipairs(list) do
+		local p = bp.payload or {}
+		local path = p.source and p.source.path
+		if path then
+			qf[#qf + 1] = {
+				filename = path,
+				lnum = p.line or 1,
+				text = ("%s %s"):format(bp.kind or "bp", bp.hit_count and ("×" .. bp.hit_count) or ""),
+			}
+		end
+	end
+	vim.fn.setqflist(qf, " ")
+	if #qf == 0 then
+		notify("no breakpoints")
+		return
+	end
+	vim.cmd("copen")
+end
+
+function M.clear_breakpoints()
+	apply({ type = "breakpoint.clear" }, "breakpoint")
+end
+
+function M.capabilities()
+	local caps = snapshot().capabilities or {}
+	local lines = {}
+	for k, v in pairs(caps) do
+		if type(v) ~= "table" then
+			lines[#lines + 1] = ("%s = %s"):format(k, tostring(v))
+		end
+	end
+	table.sort(lines)
+	print(#lines == 0 and "No active session capabilities yet" or table.concat(lines, "\n"))
+end
+
+function M.eval_expression()
+	local expr
+	if vim.fn.mode() == "v" or vim.fn.mode() == "V" then
+		expr = table.concat(vim.fn.getregion(vim.fn.getpos("."), vim.fn.getpos("v")), "\n")
+	else
+		expr = vim.fn.expand("<cexpr>")
+	end
+	if expr and expr ~= "" then
+		ui().repl(expr)
+	else
+		M.list_breakpoints()
+	end
+end
+
+function M.goto_line(line)
+	if not line then
+		vim.ui.input({ prompt = "Line number: " }, function(input)
+			if input and input ~= "" then
+				M.goto_line(tonumber(input))
+			end
+		end)
+		return
+	end
+	line = tonumber(line)
+	if not line then
+		notify("invalid line number", vim.log.levels.ERROR)
+		return
+	end
+	local path = buf_path()
+	apply({ type = "session.goto", line = line, path = path ~= "" and path or nil }, "goto")
+end
+
+function M.step_frame(delta)
+	local model = require("dap-ui.panel").model()
+	if not model or not model.frames or #model.frames == 0 then
+		notify("no stack frames (stop first)")
+		return
+	end
+	local cur = model.selected_frame and model.selected_frame.id
+	local idx = 1
+	for i, f in ipairs(model.frames) do
+		if f.id == cur then
+			idx = i
+			break
+		end
+	end
+	idx = math.min(math.max(idx + delta, 1), #model.frames)
+	model:select_frame(model.frames[idx])
+	model:_changed()
+end
+
+function M.set_log_level(level)
+	local desc = {
+		error = "errors only",
+		warn = "warnings and errors",
+		info = "info (default)",
+		debug = "debug (verbose)",
+	}
+	local function set(choice)
+		if choice then
+			core().log({ level = choice })
+			notify("log level = " .. choice)
+		end
+	end
+	if level then
+		if desc[level] then
+			set(level)
+		else
+			notify("unknown log level: " .. tostring(level), vim.log.levels.ERROR)
+		end
+		return
+	end
+	vim.ui.select({ "error", "warn", "info", "debug" }, {
+		prompt = "dap-core log level:",
+		format_item = function(item)
+			return ("%-6s %s"):format(item, desc[item] or "")
+		end,
+	}, set)
+end
+
+function M.add_watch(expression)
+	if expression and expression ~= "" then
+		apply({ type = "watch.add", expression = expression }, "watch")
+		return
+	end
+	prompt({
+		title = "Add watch expression",
+		fields = { { key = "expression", label = "Expression", default = vim.fn.expand("<cexpr>") } },
+		on_submit = function(v)
+			if v.expression ~= "" then
+				apply({ type = "watch.add", expression = v.expression }, "watch")
+			end
+		end,
+	})
+end
+
+function M.memory(expr_or_address)
+	if expr_or_address and expr_or_address ~= "" then
+		if expr_or_address:match("^0[xX]%x+$") then
+			ui().memory_refresh({ address = expr_or_address })
+		else
+			ui().memory_refresh({ expression = expr_or_address })
+		end
+	else
+		ui().memory_refresh({ expression = vim.fn.expand("<cexpr>") })
+	end
+	local panel = require("dap-ui.panel")
+	if not panel.is_open() then
+		panel.open()
+	end
+	local model = panel.model()
+	if model then
+		model:set_section("memory")
+		model:_changed()
+	end
+end
+
+function M.sessions()
+	local panel = require("dap-ui.panel")
+	if not panel.is_open() then
+		panel.open()
+	end
+	local model = panel.model()
+	if model then
+		model:set_section("sessions")
+		model:_changed()
+	end
+end
+
+--- Dispatch a subcommand (the `:DapCoreUI` command entry point).
+function M.dispatch(fargs, raw)
+	raw = raw ~= "" and raw or "toggle"
+	local a = vim.split(raw, "%s+", { trimempty = true })
+	local sub = a[1] or "toggle"
+	local rest = raw:match("^%S+%s+(.+)$")
+	local u = ui()
+
+	-- top-level commands that map directly onto dap-ui public API
+	local direct = {
+		enable = function()
+			u.enable()
+		end,
+		disable = function()
+			u.disable()
+		end,
+		toggle = function()
+			u.toggle()
+		end,
+		refresh = function()
+			u.refresh()
+		end,
+		open = function()
+			require("dap-ui.panel").open()
+		end,
+		close = function()
+			require("dap-ui.panel").close()
+		end,
+		panel = function()
+			require("dap-ui.panel").toggle()
+		end,
+		help = function()
+			local panel = require("dap-ui.panel")
+			if panel.help then
+				panel.help()
+			else
+				notify("see :help dap-core or press g? in the panel")
+			end
+		end,
+		["step-target"] = function()
+			u.step_into_target()
+		end,
+		disasm = function()
+			if rest then
+				u.disassemble()
+			else
+				u.views.disasm.refresh()
+			end
+		end,
+		memory = function()
+			M.memory(rest)
+		end,
+		discover = function()
+			local report, err = u.load_launch_json()
+			notify(
+				err and tostring(err.message)
+					or ("registered " .. tostring(report and report.added or 0) .. " configuration(s)")
+			)
+		end,
+		exceptions = function()
+			M.exception_breakpoint()
+		end,
+		edit = function()
+			u.edit_breakpoint()
+		end,
+		launch = function()
+			if rest then
+				u.launch(rest)
+			else
+				u.pick_config()
+			end
+		end,
+		compound = function()
+			if rest then
+				u.run_compound(rest)
+			else
+				u.pick_compound()
+			end
+		end,
+		config = function()
+			require("dap-ui.launch").pick_and_edit({ run = false })
+		end,
+		["console-win"] = function()
+			u.console_window({ position = a[2], size = tonumber(a[3]) })
+		end,
+		["exception-info"] = function()
+			u.exception_info()
+		end,
+		goto = function()
+			u.goto_targets(tonumber(rest))
+		end,
+		completions = function()
+			u.completions(rest)
+		end,
+		modules = function()
+			u.show_modules(rest)
+		end,
+		repl = function()
+			require("dap-ui.panel").prompt_repl()
+		end,
+		["repl-buf"] = function()
+			u.repl_buffer()
+		end,
+		log = function()
+			u.log_window()
+		end,
+		["log-level"] = function()
+			M.set_log_level(rest)
+		end,
+		["goto-line"] = function()
+			M.goto_line(tonumber(rest))
+		end,
+		["launch-last"] = function()
+			u.launch_last()
+		end,
+		stream = function()
+			if rest then
+				u.open_stream(rest, { title = "Stream " .. rest })
+			else
+				notify("streams: " .. table.concat(u.streams.list(), ", "))
+			end
+		end,
+		eval = function()
+			M.eval_expression()
+		end,
+		hover = function()
+			u.hover()
+		end,
+		capabilities = function()
+			M.capabilities()
+		end,
+		watch = function()
+			M.add_watch(rest)
+		end,
+		sessions = function()
+			M.sessions()
+		end,
+		frame = function()
+			M.step_frame(rest == "up" and -1 or 1)
+		end,
+		["toggle-breakpoint"] = function()
+			require("dap-ui.keymaps").actions.toggle_breakpoint()
+		end,
+	}
+	if direct[sub] then
+		direct[sub]()
+		return
+	end
+
+	-- breakpoint group
+	if sub == "breakpoint" then
+		local bpsub = a[2]
+		local bp_cmds = {
+			conditional = M.conditional_breakpoint,
+			column = function()
+				M.column_breakpoint(false)
+			end,
+			["quick-column"] = function()
+				M.column_breakpoint(true)
+			end,
+			["function"] = M.function_breakpoint,
+			data = M.data_breakpoint,
+			hardware = M.hardware_breakpoint,
+			exception = M.exception_breakpoint,
+			toggle = M.toggle_at_cursor,
+			delete = M.delete_at_cursor,
+			["select-delete"] = M.select_delete,
+			list = M.list_breakpoints,
+			quickfix = M.quickfix_breakpoints,
+			clear = M.clear_breakpoints,
+			edit = function()
+				u.edit_breakpoint()
+			end,
+		}
+		local fn = bp_cmds[bpsub or ""]
+		if fn then
+			fn()
+		else
+			notify("unknown breakpoint subcommand: " .. tostring(bpsub), vim.log.levels.WARN)
+		end
+		return
+	end
+
+	-- stepping / control aliases
+	if sub == "continue" then
+		require("dap-ui.keymaps").actions.continue_or_launch()
+		return
+	elseif sub == "start" then
+		u.launch()
+		return
+	elseif sub == "pause" then
+		require("dap-ui.keymaps").actions.pause()
+		return
+	elseif sub == "stop" or sub == "terminate" then
+		require("dap-ui.keymaps").actions.stop()
+		require("dap-ui.repl").close()
+		return
+	elseif sub == "restart" then
+		require("dap-ui.keymaps").actions.restart()
+		return
+	elseif sub == "step-over" then
+		apply({ type = "session.step", kind = "next" })
+		return
+	elseif sub == "step-into" then
+		apply({ type = "session.step", kind = "stepIn" })
+		return
+	elseif sub == "step-out" then
+		apply({ type = "session.step", kind = "stepOut" })
+		return
+	elseif sub == "step-back" then
+		apply({ type = "session.step", kind = "stepBack" })
+		return
+	elseif sub == "run-to-cursor" then
+		require("dap-ui.keymaps").actions.run_to_cursor()
+		return
+	elseif sub == "stop" then
+		require("dap-ui.keymaps").actions.stop()
+		return
+	end
+
+	notify("unknown subcommand " .. sub, vim.log.levels.WARN)
+end
+
+local COMPLETIONS = {
+	"enable",
+	"disable",
+	"toggle",
+	"refresh",
+	"open",
+	"close",
+	"panel",
+	"hover",
+	"help",
+	"eval",
+	"capabilities",
+	"continue",
+	"start",
+	"pause",
+	"stop",
+	"terminate",
+	"restart",
+	"step-over",
+	"step-into",
+	"step-out",
+	"step-back",
+	"run-to-cursor",
+	"goto-line",
+	"launch",
+	"launch-last",
+	"config",
+	"compound",
+	"repl",
+	"repl-buf",
+	"log",
+	"log-level",
+	"watch",
+	"memory",
+	"disasm",
+	"stream",
+	"sessions",
+	"modules",
+	"discover",
+	"exceptions",
+	"edit",
+	"exception-info",
+	"goto",
+	"completions",
+	"console-win",
+	"frame",
+	"toggle-breakpoint",
+	"breakpoint",
+}
+
+function M.completions(arglead, cmdline)
+	local is_bp = cmdline:match("^%S*%s+breakpoint%s") ~= nil or cmdline:match("^%S*%s+breakpoint$") ~= nil
+	if is_bp then
+		local opts = {
+			"conditional",
+			"column",
+			"quick-column",
+			"function",
+			"data",
+			"hardware",
+			"exception",
+			"toggle",
+			"delete",
+			"select-delete",
+			"list",
+			"quickfix",
+			"clear",
+			"edit",
+		}
+		local out = {}
+		for _, o in ipairs(opts) do
+			if o:sub(1, #arglead) == arglead then
+				out[#out + 1] = o
+			end
+		end
+		return out
+	end
+	local out = {}
+	for _, o in ipairs(COMPLETIONS) do
+		if o:sub(1, #arglead) == arglead then
+			out[#out + 1] = o
+		end
+	end
+	return out
+end
+
+--- Create the `:DapCoreUI` user command (idempotent if already defined by plugin/).
+function M.define()
+	if vim.fn.exists(":DapCoreUI") == 2 then
+		return
+	end
+	vim.api.nvim_create_user_command("DapCoreUI", function(args)
+		M.dispatch(args.fargs, args.args)
+	end, {
+		nargs = "*",
+		complete = M.completions,
+		desc = "dap-ui: control debug session, breakpoints and UI",
+	})
+end
+
+return M
