@@ -110,6 +110,7 @@ require("dap-core.env").configure({
 for _, spec in ipairs({
 	"spec_commands",
 	"spec_dapview",
+	"spec_help",
 	"spec_infra",
 	"spec_keys",
 	"spec_new",

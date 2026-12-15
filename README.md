@@ -116,3 +116,9 @@ Disassembly（`D`）与 Memory（`M`）内置在 dapview 中：Disassembly 按 `
 ./scripts/test.sh            # 单测 + 全部集成（需要 ../dap-core.nvim）
 ./scripts/test.sh unit
 ```
+
+### Help
+
+`:DapCoreUI help` opens a floating help window listing the current DAP keymaps
+and all `:DapCoreUI` subcommands (close with `q` / `<Esc>`). Map it as you like,
+e.g. `<leader>d?`.

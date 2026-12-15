@@ -581,9 +581,9 @@ function M.dispatch(fargs, raw)
 			require("dap-ui.panel").toggle()
 		end,
 		help = function()
-			local panel = require("dap-ui.panel")
-			if panel.help then
-				panel.help()
+			local ok, help = pcall(require, "dap-ui.help")
+			if ok and type(help.open) == "function" then
+				help.open()
 			else
 				notify("see :help dap-core or press g? in the panel")
 			end
@@ -841,6 +841,15 @@ local COMPLETIONS = {
 	"breakpoint",
 }
 
+function M.subcommands()
+	local out = {}
+	for i, v in ipairs(COMPLETIONS) do
+		out[i] = v
+	end
+	return out
+end
+
+--- Subcommand completion for `:DapCoreUI`.
 function M.completions(arglead, cmdline)
 	local is_bp = cmdline:match("^%S*%s+breakpoint%s") ~= nil or cmdline:match("^%S*%s+breakpoint$") ~= nil
 	if is_bp then
