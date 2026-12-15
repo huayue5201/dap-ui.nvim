@@ -1,5 +1,7 @@
 -- dap-ui/session_keys.lua
--- Optional session-scoped key overrides (K hover, [d/]d frame navigation, arrow stepping).
+-- Optional session-scoped key overrides (K hover, [d/]d frame navigation, optional arrow stepping).
+-- Stepping follows VS Code defaults (F10 / F11 / <S-F11>); arrow stepping is opt-in via
+-- `step = true` in setup() so the cursor keys keep their normal editing behavior.
 -- Opt-in: users call require("dap-ui.session_keys").setup{...} from their config.
 local M = {}
 
@@ -38,10 +40,15 @@ end
 function M.setup(opts)
 	opts = opts or {}
 	local override_keys = opts.override_keys or { "K", "[d", "]d" }
-	local step_keys = opts.step_keys or { "<Right>", "<Left>", "<Down>", "<Up>", "<S-Right>" }
+	local step_keys = opts.step_keys or { "<Right>", "<Left>", "<Down>", "<Up>" }
+	local run_to_cursor_key = opts.run_to_cursor_key
+	if run_to_cursor_key == nil then
+		run_to_cursor_key = "<S-Right>"
+	end
 	local hover_desc = "[D]ap [H]over"
 	local hover = opts.hover ~= false
-	local step = opts.step ~= false
+	-- Arrow stepping is intentionally off by default: VS Code uses F10/F11/<S-F11>.
+	local step = opts.step == true
 	local saved_globals = {}
 	local saved_buffers = {}
 	local active = {}
@@ -123,7 +130,9 @@ function M.setup(opts)
 					apply({ type = "session.step", kind = kind })
 				end, { silent = true, desc = desc })
 			end
-			vim.keymap.set("n", "<S-Right>", function()
+		end
+		if run_to_cursor_key and run_to_cursor_key ~= "" then
+			vim.keymap.set("n", run_to_cursor_key, function()
 				ui().run_to_cursor()
 			end, { silent = true, desc = "[D]ap run to cursor ⇧→" })
 		end
@@ -154,8 +163,13 @@ function M.setup(opts)
 			save_global(key)
 			save_buffers(key)
 		end
-		for _, key in ipairs(step_keys) do
-			save_global(key)
+		if step then
+			for _, key in ipairs(step_keys) do
+				save_global(key)
+			end
+		end
+		if run_to_cursor_key and run_to_cursor_key ~= "" then
+			save_global(run_to_cursor_key)
 		end
 		set_dap_keys()
 	end
@@ -174,8 +188,13 @@ function M.setup(opts)
 		for _, key in ipairs(override_keys) do
 			pcall(vim.keymap.del, "n", key)
 		end
-		for _, key in ipairs(step_keys) do
-			pcall(vim.keymap.del, "n", key)
+		if step then
+			for _, key in ipairs(step_keys) do
+				pcall(vim.keymap.del, "n", key)
+			end
+		end
+		if run_to_cursor_key and run_to_cursor_key ~= "" then
+			pcall(vim.keymap.del, "n", run_to_cursor_key)
 		end
 		for _, buf in ipairs(vim.api.nvim_list_bufs()) do
 			for _, map in ipairs(vim.api.nvim_buf_get_keymap(buf, "n")) do
