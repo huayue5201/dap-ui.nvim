@@ -94,6 +94,7 @@ local DEFAULT_ICONS = {
 	console = "󰆍",
 	disasm = "󰍛",
 	memory = "󰙅",
+	modules = "󰆧",
 }
 
 local DEFAULT_SECTIONS = {
@@ -107,6 +108,7 @@ local DEFAULT_SECTIONS = {
 	console = { label = "Console", keymap = "C" },
 	disasm = { label = "Disassembly", keymap = "D" },
 	memory = { label = "Memory", keymap = "M" },
+	modules = { label = "Modules", keymap = "U" },
 }
 
 local DEFAULT_KEYMAPS = {
@@ -136,6 +138,7 @@ local DEFAULT_KEYMAPS = {
 		jump_to_breakpoint = { "<CR>", "<2-LeftMouse>" },
 	},
 	console = { clear = "c", copy_value = "y", filter = "/" },
+	modules = { toggle_mode = "s", open_module = { "<CR>", "<2-LeftMouse>" } },
 	base = {
 		next_view = { "]v", ">" },
 		prev_view = { "[v", "<" },
@@ -325,6 +328,7 @@ local ICON_HL = {
 	console = { link = "Constant", fallbacks = { "Number", "Comment" } },
 	disasm = { link = "Number", fallbacks = { "Constant", "Operator" } },
 	memory = { link = "Constant", fallbacks = { "Number", "Type" } },
+	modules = { link = "Function", fallbacks = { "Type", "Keyword" } },
 }
 
 local function icon_hl_key(name)
@@ -1162,6 +1166,31 @@ local function render_custom(section)
 	set_lines(state.buf, lines, hls)
 end
 
+local function render_modules()
+	state.rows = {}
+	local s = snap()
+	local session = current_session(s)
+	if not session then
+		empty_view("No active session")
+		return
+	end
+	local Tree = require("dap-ui.panel.tree")
+	local rows = Tree.module_rows({ modules = state.model.modules })
+	local lines, hls = {}, {}
+	if #rows == 0 then
+		empty_view("")
+		return
+	end
+	for i, row in ipairs(rows) do
+		local text = tostring(row.text or "")
+		lines[i] = text
+		local hl = custom_hl(row.hl) or "DapViewVirtualText"
+		hls[#hls + 1] = { i - 1, 0, #text, hl }
+		state.rows[i] = { kind = row.kind, path = row.path, line = row.line, module = row.node }
+	end
+	set_lines(state.buf, lines, hls)
+end
+
 local renderers = {
 	watches = render_watches,
 	breakpoints = render_breakpoints,
@@ -1170,6 +1199,7 @@ local renderers = {
 	exceptions = render_exceptions,
 	sessions = render_sessions,
 	console = render_console,
+	modules = render_modules,
 }
 
 local refresh_winbar_current
@@ -2093,6 +2123,22 @@ local function attach_section_keys(buf)
 		if ck.filter then
 			map(buf, "n", ck.filter, filter_console, "dap-view: filter console")
 		end
+	elseif state.section == "modules" then
+		local mk = cfg.keymaps.modules or {}
+		if mk.toggle_mode then
+			map(buf, "n", mk.toggle_mode, function()
+				state.model:toggle_modules_mode()
+				M.render()
+			end, "dap-view: modules / loaded sources")
+		end
+		if mk.open_module then
+			map(buf, "n", mk.open_module, function()
+				local row = current_row()
+				if row and row.path and row.path ~= "" then
+					open_file(row.path, 1)
+				end
+			end, "dap-view: open module source")
+		end
 	else
 		local def = custom_def(state.section)
 		if def then
@@ -2823,9 +2869,14 @@ function M.edit_breakpoint(bp)
 	return true
 end
 
-function M.show_modules()
-	vim.notify("dap-ui: dap-view layout has no Modules section; switch to layout = 'panel'", vim.log.levels.INFO)
-	return false
+function M.show_modules(mode)
+	M.switch_section("modules")
+	if mode == "modules" or mode == "sources" then
+		state.model.modules_mode = mode
+		state.model:load_modules()
+		M.render()
+	end
+	return true
 end
 
 function M.show_watch()

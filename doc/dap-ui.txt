@@ -1,0 +1,185 @@
+*dap-ui.txt*  Debug Adapter Protocol UI for Neovim
+
+==============================================================================
+CONTENTS                                                 *dap-ui-contents*
+
+  1. Introduction ............................................. |dap-ui-intro|
+  2. Quick start ......................................... |dap-ui-quickstart|
+  3. Commands ............................................... |dap-ui-commands|
+  4. Default keymaps ....................................... |dap-ui-keymaps|
+  5. Configuration ........................................... |dap-ui-config|
+  6. Extension points ................................. |dap-ui-extensions|
+  7. Highlights ........................................... |dap-ui-highlights|
+  8. Tests ................................................... |dap-ui-tests|
+
+==============================================================================
+1. INTRODUCTION                                               *dap-ui-intro*
+
+dap-ui.nvim is the UI companion to dap-core.nvim (required). It renders
+dap-core's snapshot and translates Neovim events into dap-core intents. It is
+a pure projection: it holds no breakpoint, frame or session authority.
+
+Layouts:
+  `layout = "dapview"` (default)  single window + winbar tabs, floating
+                                 control toolbar, custom sections
+  `layout = "panel"`             legacy compact single-window layout
+
+The UI never maps `<leader>d*` globally by default. Plugin-buffer keys are
+local to its windows; global bindings are shown in README and can be added
+with `keymaps.apply`.
+
+==============================================================================
+2. QUICK START                                           *dap-ui-quickstart*
+
+>
+  require("dap-core").setup({})         -- your adapters + configurations
+  require("dap-ui").setup({
+    layout = "dapview",
+    dapview = {
+      windows = { size = 0.25, position = "below" },
+      winbar = { sections = {
+        "watches", "scopes", "exceptions", "breakpoints", "threads",
+        "modules", "disasm", "memory", "repl", "sessions", "console",
+      } },
+    },
+    inline = { enabled = true },
+    hover = { enabled = true },
+    terminal = { enabled = true },
+  })
+<
+`:DapCoreUI` is registered automatically by plugin/dap-ui.lua. Use
+`:DapCoreUI help` (or `g?` inside the panel) for key help.
+
+==============================================================================
+3. COMMANDS                                               *dap-ui-commands*
+
+All actions are subcommands of `:DapCoreUI` (with completion):
+
+  Breakpoints
+    breakpoint [line]            Toggle source breakpoint at cursor/line
+    column [line]                Toggle column breakpoint at cursor column
+    column-options               Column breakpoint options form
+    conditional | function | data | hardware | exceptions
+                                 Create breakpoint via form
+    edit                         Edit breakpoint under cursor
+    delete | toggle | select-delete
+    list | quickfix | clear
+    save [file] | load [file]    Explicit breakpoint persistence
+  Session
+    launch [name] | edit | config | compound | launch-last
+    continue | stop | restart | pause | toggle-panel
+    step-over | step-into | step-out | step-into-target
+    step-back | reverse-continue | run-to-cursor
+    goto-line | goto | focus-next | focus-prev
+  Inspection
+    eval | hover | add-watch | refresh-watches | repl | repl-buf
+    disasm | memory [addr] | modules [modules|sources]
+    sessions | exceptions | goto | completions | exception-info
+    capabilities | status | log-level | log | console-win
+  UI
+    open [section] | close | toggle | refresh | panel
+    help | discover
+
+    `step_into_target` picks a target when supported; otherwise falls back to
+    plain stepIn.
+
+==============================================================================
+4. DEFAULT KEYMAPS                                       *dap-ui-keymaps*
+
+Inside dapview windows: section keys `W S E B T D M U R K C` (Watches,
+Scopes, Exceptions, Breakpoints, Threads, Disassembly, Memory, Modules, REPL,
+Sessions, Console); `]v`/`[v` and `>`/`<` switch sections; `g?` opens help;
+`q` closes. Section actions: `<CR>` open/toggle, `a` add, `e` edit, `d`
+delete, `i` toggle, `s` set condition, `m` log message, `r` refresh, `c`
+clear, `y` copy, `w` add watch.
+
+Optional global keymaps (see README; not applied by default):
+  `<F5>` continue/launch   `<S-F5>` stop       `<F9>` toggle breakpoint
+  `<F10>` step over        `<F11>` step into   `<S-F11>` step out
+  `<F6>` pause             `<leader>du` panel  `<leader>d?` help
+  `<leader>dr/ds/dp/...`   see README and `keymaps.apply`
+
+`require("dap-ui.keymaps").apply({ mappings = { ... } })` supports plain
+rhs strings, action names, functions, `filetypes` and `cond(F)` conditions.
+
+==============================================================================
+5. CONFIGURATION                                           *dap-ui-config*
+
+  layout          "dapview" | "panel"
+  dapview         { windows, winbar, icons, highlights, keymaps, auto_open }
+
+  signs           { enabled, load_buffers, icons, icons.kinds, priority,
+                    highlights, line_highlight, vtext }
+  stopped         { enabled, jump, highlight, hl_group, priority }
+  inline          { enabled, scope, position, max, count, max_len }
+  hover           { enabled, on_cursor_hold }
+  terminal        { enabled, split, auto_close, keep_focus }
+  statusline      { enabled }
+  panel           { width, height, auto_open, jump_to_frame }
+
+Example `signs` customization:
+>
+  require("dap-ui").setup({
+    signs = {
+      icons = { verified = "●", pending = "◐", disabled = "○" },
+      icons = { kinds = { function = "ƒ" } },
+      highlights = { verified = "#98c379", pending = "DiagnosticWarn" },
+      line_highlight = { enabled = true, hl = "DapCoreBreakpointLine" },
+      vtext = { cond_prefix = "if ", cond_max = 32 },
+    },
+  })
+<
+Methods: `setup`, `enable`, `disable`, `toggle`, `refresh`, `status`,
+`hover`, `repl`, `prompt`, `apply`, `register_section`, `open_stream`,
+`streams`, `help`, `load_launch_json`, `edit_breakpoint`, `exceptions`,
+`launch`, `launch_last`, `add_watch`, `show_watch`, `show_modules`,
+`step_into_target`, `disassemble_refresh`, `memory_refresh`.
+
+==============================================================================
+6. EXTENSION POINTS                                   *dap-ui-extensions*
+
+`require("dap-ui").register_section(def)` adds a section to dapview (and
+panel). `def` fields: `name`, `title`, `group` (for panel), `rows(st, snap)`
+(pure), `on_select(row, ctx)`, `keys = { lhs = function(row, ctx) end }`,
+optional `visible(st, snap)`. `ctx = { core, model, panel, section }`.
+
+`require("dap-ui").open_stream(name, opts)` and
+`require("dap-ui").streams.append(name, text)` show named text streams in a
+read-only window (RTT, peripheral logs...). Appends are batched.
+
+`require("dap-ui").hover()` evaluates the expression under the cursor and
+supports tree expansion, navigate into the float with `K`, close with
+`q`/`<Esc>`.
+
+See `UI-DESIGN.en.md` / `UI-DESIGN.md` for the design contract and
+`examples/embedded` for a third-party embedded example.
+
+==============================================================================
+7. HIGHLIGHTS                                           *dap-ui-highlights*
+
+Breakpoint/state groups: `DapCoreBreakpointVerified`, `...Pending`,
+`...Rejected`, `...Error`, `...Unsupported`, `...Disabled`, `...Count`,
+`...VText`, `...Kind{Column,Function,Data,Instruction,Exception}`,
+`DapCoreStoppedLine`, `DapCoreBreakpointLine`, `DapCoreUIInline`,
+`DapCoreUIInlineUpdated`.
+
+dapview groups: `DapViewTab`, `DapViewTabSelected`, `DapViewTabFill`,
+`DapViewTabSeparator`, `DapViewTabKey`, `DapViewTabKeySelected`,
+`DapViewFileName`, `DapViewLineNumber`, `DapViewThread`,
+`DapViewThreadStopped`, `DapViewFrameCurrent`, `DapViewWatch*`,
+`DapViewExceptionFilter*`, type groups `Boolean/String/Number/...`,
+`DapViewVirtualText`, `DapViewIcon<Name>` / `DapViewIcon<Name>Selected`.
+
+Hover groups: `DapHover*`.
+
+==============================================================================
+8. TESTS                                                     *dap-ui-tests*
+
+  ./scripts/test.sh              unit (luajit tests/run.lua) + all integration
+  ./scripts/test.sh unit         unit tests only
+  ./scripts/test.sh dapview      integration tests matching "dapview"
+
+Requires luajit and nvim 0.10+. dap-core.nvim is expected at
+`../dap-core.nvim` (override with `CORE_DIR`).
+
+vim:tw=78:ts=8:noet:ft=help:norl:

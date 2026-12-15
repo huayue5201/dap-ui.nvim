@@ -72,7 +72,23 @@ check(st and #st.fields == 4 and st.fields[1].label == "Variable/expression (req
 prompt.cancel()
 
 vim.cmd("DapCoreUI breakpoint column")
-check(wait_prompt(), "column breakpoint opens form")
+check(
+	vim.wait(1000, function()
+		local list = core.snapshot().breakpoints.list
+		return #list == 1 and list[1].kind == "column"
+	end, 20),
+	"column breakpoint toggles directly at cursor"
+)
+vim.cmd("DapCoreUI breakpoint column")
+check(
+	vim.wait(1000, function()
+		return #(core.snapshot().breakpoints.list or {}) == 0
+	end, 20),
+	"column breakpoint toggles off again"
+)
+vim.cmd("DapCoreUI breakpoint column-options")
+st = prompt.state()
+check(wait_prompt(), "column options opens form")
 st = prompt.state()
 check(st and #st.fields == 3 and st.fields[1].label == "Column (required)", "column form fields")
 prompt.cancel()

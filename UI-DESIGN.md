@@ -95,7 +95,7 @@ extmark 会跟着文本走，所以由 UI 负责：
 
 ```lua
 vim.api.nvim_buf_set_extmark(buf, ns, line - 1, 0, {
-	sign_text = "●", sign_hl_group = "DapBreakpointVerified", priority = 100,
+	sign_text = "●", sign_hl_group = "DapCoreBreakpointVerified", priority = 100,
 })
 ```
 
@@ -105,8 +105,8 @@ vim.api.nvim_buf_set_extmark(buf, ns, line - 1, 0, {
 
 | 条件 | 符号 | 高亮 |
 | --- | --- | --- |
-| enabled + verified | `●` | `DapBreakpointVerified` |
-| enabled + pending | `◐` | `DapBreakpointPending` |
+| enabled + verified | `●` | `DapCoreBreakpointVerified` |
+| enabled + pending | `◐` | `DapCoreBreakpointPending` |
 | enabled + rejected / error | `✕` | `DapBreakpointError` |
 | enabled + unsupported | `⊘` | `DapBreakpointDisabled` |
 | disabled | `○` | `DapBreakpointDisabled` |

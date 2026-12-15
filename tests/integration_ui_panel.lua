@@ -20,7 +20,11 @@ vim.fn.writefile({
 }, script)
 
 core.setup({})
-ui.setup({ panel = { width = 40, auto_open = true, jump_to_frame = false }, stopped = { jump = false } })
+ui.setup({
+	layout = "panel",
+	panel = { width = 40, auto_open = true, jump_to_frame = false },
+	stopped = { jump = false },
+})
 local panel = ui.panel()
 
 local failures = {}

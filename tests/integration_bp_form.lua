@@ -20,7 +20,7 @@ local function check(ok, what, detail)
 end
 
 core.setup({})
-ui.setup({ panel = { auto_open = false } })
+ui.setup({ layout = "panel", panel = { auto_open = false } })
 vim.cmd("edit " .. vim.fn.fnameescape(vim.fn.tempname() .. ".lua"))
 vim.api.nvim_buf_set_lines(0, 0, -1, false, { "local a = 1", "local b = 2" })
 local path = vim.api.nvim_buf_get_name(0)

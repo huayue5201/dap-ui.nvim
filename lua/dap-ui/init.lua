@@ -40,8 +40,8 @@ local cfg = {
 	hover = { enabled = true, on_cursor_hold = false },
 	terminal = { enabled = true, height = 10, auto_close = true, keep_focus = false },
 	statusline = true,
-	-- 排布：panel（旧单窗口切 section）| dapview（默认，单窗口 winbar 标签页）
-	layout = "panel",
+	-- 排布：dapview（默认，复刻 nvim-dap-view 的单窗口 + winbar 标签页）| panel（旧版紧凑单窗口）
+	layout = "dapview",
 	-- dapview 布局配置
 	dapview = nil,
 }

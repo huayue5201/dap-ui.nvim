@@ -1,152 +1,232 @@
 # dap-ui.nvim
 
-`dap-core.nvim` 的调试 UI 插件（与 core 分仓库；只依赖 core 的公开 API）。
+> [English](README.en.md)
 
-- 复刻 nvim-dap-view 的单窗口 + winbar 标签页布局（`layout = "dapview"`，默认）：
-  Watches / Scopes / Exceptions / Breakpoints / Threads / Disassembly / Memory / REPL / Sessions / Console，支持鼠标点击标签与控制按钮
-- 断点 sign（状态与断点类型分色、整行高亮、行尾条件/命中/日志摘要、命中次数）、停住行高亮、行内值（inline values，
-  基于 treesitter locals 查询在变量定义/参数处按 inlay hint 方式贴出当前值，值变化时高亮；无 locals 查询时回退到首次出现行尾）
-- hover 求值（`K` 第二次进入浮窗、`<CR>` 展开子变量）、REPL buffer（历史/补全/持久）、监视表达式、
-  反汇编/内存 section、异常断点与断点编辑表单、异常/跳转/补全/读内存入口、集成终端输出、流窗口、日志窗口、状态栏片段
-- 命令 `:DapCoreUI ...` 覆盖全部功能（表单/控制/断点管理），用户只需映射按键
-- 可选：`dap-ui.session_keys.setup{...}` 在调试期间临时覆盖 `K` / `[d]` / 方向键，结束后恢复
+[`dap-core.nvim`](../dap-core.nvim) 的官方 UI 插件：dapview 面板、断点 sign/行尾注释、停住行高亮、行内值、hover 求值、REPL、反汇编、内存、监视、模块、集成终端、状态栏片段，以及统一的 `:DapCoreUI` 命令。
+
+> 依赖 `dap-core.nvim`（先装 core，再装 UI）。UI 只读 `snapshot()` / 调 `apply(intent)` / 订阅事件，不持有调试语义状态。
+
+## 特性
+
+- **dapview 布局（默认）**：复刻 nvim-dap-view 风格的单窗口 + winbar 标签页；支持鼠标点击和标签快捷键；顶部工具栏浮窗（继续/单步/停止，可配置位置/竖排/winbar 模式）。
+- **section**：Watches / Scopes / Exceptions / Breakpoints / Threads / Disassembly / Memory / REPL / Sessions / Console / Modules，可通过 `register_section` 扩展。
+- **断点 UI**：符号/按类型图标、状态色、行尾条件/命中/日志/命中次数、跨文件 `]B`/`[B`、条件/列/函数/数据/硬件/异常断点表单、按项目持久化（默认由 core 开启）、按类型自动高亮。
+- **求值与 hover**：`<leader>dve` / `K` 在源码处求值并弹窗；第二次 `K` 聚焦浮窗，树可展开（`<CR>`），`q`/`Esc` 关闭；悬停/行内值随状态自动清理。
+- **行内值**：停住时用 treesitter 把当前帧作用域内的变量值贴到定义处（Rust/Go/Python 等），支持 `position = "eol"`。
+- **监视 / REPL / 输出**：监视表达式按选中帧求值并可展开；REPL 是 buffer 内可交互的 `dap> ` 提示符（历史/补全）；Console 可按 `/` 过滤。
+- **反汇编 / 内存**：依赖 adapter 能力（能力未知不阻止；不支持时显示明确说明）。disasm 标记当前指令；memory 支持读地址/表达式并写入十六进制。
+- **能力门禁提示**：不支持的断点类型/修饰符仍可创建和保存，同步时跳过并给出明确 WARN。
+- **帮助浮窗**：`:DapCoreUI help` 自动汇总已映射的 DAP 键位与可用命令。
+- **条件键位**：`dap-ui.keymaps.apply` 支持按 filetype / 条件挂载 buffer-local 键位。
 
 ## 安装
-
-依赖 `dap-core.nvim`（放在同一目录或用你的插件管理器声明依赖）：
 
 ```lua
 -- lazy.nvim
 {
-  dir = "~/neovim-plugins/dap-core.nvim", -- 或从 git 安装
-  name = "dap-core",
+  "you/dap-core.nvim",
   lazy = false,
+  dependencies = { "you/dap-ui.nvim" },
 },
 {
-  dir = "~/neovim-plugins/dap-ui.nvim",
-  name = "dap-ui",
-  lazy = false,
-  dependencies = { "dap-core" },
+  "you/dap-ui.nvim",
+  dependencies = { "you/dap-core.nvim" },
   config = function()
     require("dap-ui").setup({
-      layout = "dapview", -- "dapview"（默认）| "panel"（旧版）
+      -- 个人配置见下方
     })
-    -- 可选：会话期间键位覆盖
-    -- require("dap-ui.session_keys").setup({ disable_lsp = true })
   end,
-},
+}
 ```
 
-`plugin/dap-ui.lua` 会自动注册 `:DapCoreUI` 命令（`vim.g.dap_ui_no_load = 1` 可关闭）。
+`plugin/dap-ui.lua` 会注册 `:DapCoreUI`（`g:dap_ui_no_load = 1` 可关闭自动注册）。
 
-## 命令（`:DapCoreUI`）
+## 最小配置
 
-自己映射按键即可，例如：
-`vim.keymap.set("n", "<leader>db", "<cmd>DapCoreUI toggle-breakpoint<CR>")`。
+适配器与配置由用户通过 `dap-core` 声明（见 core README）：
 
-| 分类 | 子命令 |
-|---|---|
-| 断点 | `breakpoint conditional \| column \| quick-column \| function \| data \| hardware \| exception \| toggle \| delete \| select-delete \| list \| quickfix \| clear \| edit` |
-| 断点开关 | `toggle-breakpoint`（当前行加/删行断点） |
-| 控制 | `continue \| start \| pause \| stop \| terminate \| restart \| step-over \| step-into \| step-out \| step-back \| run-to-cursor \| step-target` |
-| 启动 | `launch [名字] \| launch-last \| config \| compound [名字] \| discover` |
-| 执行/UI | `eval \| hover \| capabilities \| goto-line [行] \| goto <目标> \| watch [表达式] \| memory [地址/表达式] \| repl \| repl-buf \| log \| log-level [级别] \| sessions \| frame up\|down \| open \| close \| panel \| toggle \| enable \| disable \| refresh \| disasm \| modules [modules\|sources] \| stream [名字] \| exception-info \| completions [文本] \| console-win` |
+```lua
+local dap = require("dap-core")
+dap.adapters.debugpy = { type = "executable", command = "python3", args = { "-m", "debugpy.adapter" } }
+dap.configurations.python = {
+  { name = "Python: Current File", type = "debugpy", request = "launch", program = "${file}" },
+}
 
-完整按键默认值见 `lua/dap-ui/dapview/init.lua` 的 `DEFAULT_KEYMAPS`，面板内 `g?` 查看动态帮助。
+require("dap-ui").setup({
+  layout = "dapview",
+  dapview = {
+    winbar = { sections = { "watches", "scopes", "exceptions", "breakpoints", "threads", "disasm", "memory", "repl", "sessions", "console" } },
+    windows = { position = "below", size = 0.25 },
+  },
+})
 
-无参启动（`launch` / `launch_default`）按以下优先级决定用哪条配置：**当前项目上次用过的配置 → filetype 绑定配置 → 弹选择菜单**。配置由用户自己管理（`dap.configurations.<filetype> = {...}` / `config.add` / 显式 `load_launch_json()`；当前 filetype 下多条配置时弹选择菜单），插件不会自动生成语言配置或自动读取 `launch.json`。所选配置名会在状态栏片段与 dapview winbar 里显示。
+dap.setup({})
+```
 
-状态消息统一由 `render.status_model(snap)` 从 snapshot 派生，状态栏与 winbar 共用一套状态：
+空 `dap.configurations` 时会按 filetype 选择最近使用的配置或弹出选择器；`<leader>dL` 可重复上次启动的配置（按项目根记忆）。
 
-- 状态栏：`⟳ starting · <配置> [· 进度]`、`▶ running · <配置>`、`⏸ paused [(exception|entry)] · <配置>`、`■ exited [(退出码)]`、`✗ failed · <短错误>`；
-- winbar：只显示紧凑状态 `⟳ Starting 42%` / `▶ Running` / `⏸ Paused` / `■ Exited` / `✗ Failed`；
-- 配置名只出现在状态栏（截断到 20 字符）；退出码为零时不显示，非零退出在通知与 Console 里提示；失败状态保留到下一次启动。
+## 默认键位与 `:DapCoreUI`
 
-## 配置示例
+插件默认只在 `dapview` buffer 内挂 section 键位（Watches `[W]`、Scopes `[S]`、Exceptions `[E]`、Breakpoints `[B]`、Threads `[T]`、Disassembly `[D]`、Memory `[M]`、REPL `[R]`、Sessions `[K]`、Console `[C]`、Modules `[U]`；`]v`/`<`/`>` 切 tab；`g?` 帮助）。全局键位由用户自己映射，例如：
+
+```lua
+local map = vim.keymap.set
+map("n", "<F5>", "<cmd>DapCoreUI continue<CR>", { desc = "DAP continue" })
+map("n", "<F9>", "<cmd>DapCoreUI toggle-breakpoint<CR>", { desc = "DAP toggle breakpoint" })
+map("n", "<F10>", "<cmd>DapCoreUI step-over<CR>", { desc = "DAP step over" })
+map("n", "<F11>", "<cmd>DapCoreUI step-into<CR>", { desc = "DAP step into" })
+map("n", "<S-F11>", "<cmd>DapCoreUI step-out<CR>", { desc = "DAP step out" })
+map("n", "<leader>du", "<cmd>DapCoreUI panel<CR>", { desc = "DAP panel" })
+map("n", "<leader>d?", "<cmd>DapCoreUI help<CR>", { desc = "DAP help" })
+```
+
+如果想让插件先铺一套默认全局键位（F5/F9/F10/F11/S-F11/F6 等），可调用：
+
+```lua
+require("dap-ui.keymaps").apply()                       -- 默认映射
+require("dap-ui.keymaps").apply({ defaults = false, mappings = { ... } })
+```
+
+条件键位（仅在指定 filetype / 条件成立时生效）：
+
+```lua
+require("dap-ui.keymaps").apply({
+  defaults = false,
+  mappings = {
+    { "<leader>dE", "<cmd>DapCoreUI exceptions<CR>", desc = "DAP exception breakpoints", filetypes = { "rust", "c", "cpp" }, cond = function() return vim.bo.filetype ~= "lua" end },
+  },
+})
+```
+
+`require("dap-ui.keymaps").refresh()` 重新评估条件（如切换项目类型后）。
+
+### 常用子命令
+
+| 子命令 | 作用 |
+| --- | --- |
+| `continue` / `start`（别名 `launch`, `lift`） | 继续；没有会话时启动调试 |
+| `pause` / `stop` / `terminate` / `restart` | 暂停 / 停止 / 终止 / 重启 |
+| `step-over` / `step-into` / `step-out` / `step-back` / `run-to-cursor` / `goto-line` | 单步 / 运行到光标 / 跳转请求 |
+| `panel`（别名 `open` / `close` / `toggle`） | 开关 dapview 面板 |
+| `toggle-breakpoint` / `breakpoint <kind>` / `breakpoint list` / `breakpoint clear` | 断点操作；`breakpoint` 支持：`conditional`、`column`、`column-options`、`function`、`data`、`hardware`、`exception` |
+| `breakpoint`（无参数） | 在光标处用默认/候选类型切换断点 |
+| `delete-breakpoint` / `toggle-breakpoint-enabled` / `select-delete` | 删除光标处断点 / 启停 / 选择删除 |
+| `next-breakpoint` / `prev-breakpoint` | 跨文件跳转到下一个/上一个断点（沿用 `]B`/`[B`） |
+| `exceptions [filter]`（别名 `edit`） | 异常断点表单（多选 adapter 支持的过滤器） |
+| `watch <expr>` | 添加监视表达式 |
+| `eval [expr]` | 在当前帧求值并输出到 console |
+| `hover` | 在光标处求值并弹出浮窗（等同 `K`） |
+| `repl [expr]` / `repl-buf` | 面板 REPL section / 独立 REPL buffer |
+| `log` / `log-level [level]` | 线日志窗口 / 设置日志级别（error/warn/info/debug） |
+| `memory [addr|expr]` / `disasm` | 内存 / 反汇编 section；`disasm` 触发刷新 |
+| `modules [modules|sources]` | 模块 / 已加载源码列表 |
+| `sessions` / `frame [next|prev]` / `console-win` | 会话 section / 切栈帧 / 输出独立窗口 |
+| `capabilities` / `exception-info` / `goto <line>` / `completions [prefix]` | 查询适配器能力与信息 |
+| `launch` / `launch-last` / `config` / `compound` / `discover` | 启动配置选择 / 重复上次 / 编辑 / 复合配置 / 发现 launch.json |
+| `help` | 帮助浮窗 |
+| `enable` / `disable` / `refresh` | 开关 UI 订阅 / 重绘 |
+
+## 配置项
 
 ```lua
 require("dap-ui").setup({
-  layout = "dapview",
-  views = { disasm = true, memory = true, count = 40, bytes = 256 },
+  layout = "dapview",             -- "dapview"（默认）| "panel"（旧版紧凑单窗口）
   signs = {
     enabled = true,
-    icons = {
-      verified = "●", pending = "◐", rejected = "✕", error = "!", unsupported = "⊘", disabled = "○",
-      kinds = { column = "▏", ["function"] = "ƒ", data = "◆", instruction = "⌁", exception = "!" },
-    },
-    highlights = {
-      verified = "#FF0000", pending = "#9370DB", rejected = "#8B8B7A",
-      line = { bg = "#5a3c3c" }, vtext = { link = "Comment" },
-    },
-    line_highlight = { enabled = true, hl = "DapCoreBreakpointLine", priority = 10 },
-    vtext = { cond_prefix = "cond: ", hit_prefix = "hit: ", log_prefix = "log: " },
+    load_buffers = false,
+    icons = { verified = "●", pending = "◐", rejected = "✕", error = "!", unsupported = "⊘", disabled = "○" },
+    highlights = { verified = "#98c379", pending = "#e5c07b", rejected = "#e06c75", error = "#e06c75", unsupported = "#7f8c8d", disabled = "#5c6370", line = "#3a3f4b" },
+    -- 也支持 { link = "Comment" } 或完整高亮组名 DapCoreBreakpoint*；逻辑键见下
+    line_highlight = { enabled = true, priority = 200 },
   },
-  stopped = { enabled = true, jump = false, hl_group = "DapCoreStoppedLine", highlight = { bg = "#4C4C19" }, priority = 200 },
+  stopped = { enabled = true, jump = true, hl_group = "DapCoreStoppedLine", priority = 200 },
   inline = { enabled = true, scope = "all", position = "inline", max = 50, count = 100, max_len = 60 },
   hover = { enabled = true, on_cursor_hold = false },
-  terminal = { enabled = true, height = 10, split = "botright", auto_close = true, keep_focus = false },
+  terminal = { enabled = true, height = 10, auto_close = true, keep_focus = false },
   statusline = true,
   dapview = {
-    auto_open = true,
-    windows = { position = "below", size = 0.25 },
     winbar = {
-      sections = { "watches", "scopes", "exceptions", "breakpoints", "threads", "disasm", "memory", "repl", "sessions", "console" },
+      show = true,
       default_section = "watches",
-      show_keymap_hints = true,
-      controls = { enabled = true, position = "right" }, -- 鼠标点击：继续/单步/重启/终止
+      sections = { "watches", "scopes", "exceptions", "breakpoints", "threads", "disasm", "memory", "repl", "sessions", "console" }, -- 可加 "modules"
+      controls = { enabled = true, position = "right", mode = "float" }, -- mode = "winbar" 可放回 winbar
+      separators = { "", "  " },
     },
-    keymaps = { console = { clear = "c", copy_value = "y", filter = "/" } },
+    windows = { position = "below", size = 0.25 }, -- below | above | left | right
+    icons = { ... },               -- 覆盖默认图标（见 dapview DEFAULT_ICONS）
+    highlights = { ... },          -- 覆盖 DapView* 高亮（值可为 #rrggbb / {link=...} / 完整组名）
+    keymaps = { ... },             -- 覆盖各 section 键位
+    auto_open = true,
   },
 })
-vim.opt.statusline:append("%{v:lua.require'dap-ui'.status()}")
 ```
 
-颜色也可写成 `"SomeGroup"` 或 `{ fg = ..., bg = ..., bold = ... }`；`signs.highlights` 的逻辑名有
-`verified/pending/rejected/error/unsupported/disabled/count/vtext/line/kind_column/kind_function/kind_data/kind_instruction/kind_exception`。
+高亮逻辑名：`verified`、`pending`、`rejected`、`error`、`unsupported`、`disabled`、`count`、`vtext`、`line`、`kind_column`、`kind_function`、`kind_data`、`kind_instruction`、`kind_exception`；断点类型图标通过 `signs.icons.kinds = { function = "f", data = "D", ... }` 等配置（或直接改 `dap-ui.render` 的 `M.KIND_SIGN`）。颜色支持主题自适应：默认只设置 `default = true` 的高亮，不覆盖你已有的 `:hi`。dapview 的 `highlights` 会按主题色自动回退，显式 `{link=X}` 若 X 不可见会自动换回退组。
 
-Disassembly（`D`）与 Memory（`M`）内置在 dapview 中：Disassembly 按 `r` 反汇编当前指令（`▶` 标记当前 PC，显示 `▶ 0x...` / 指令 / 符号 / 源码位置）；Memory 按 `M` 或 `:DapCoreUI memory [地址]` 打开，`a` 输入地址、`r` 重读、`w` 写内存（写后自动刷新）、`<CR>` 在 Console 提示当前地址。两者都受 `supportsDisassembleRequest` / `supportsReadMemoryRequest` / `supportsWriteMemoryRequest` 能力门禁保护。
+## 面板操作
 
-扩展点：`require("dap-ui").register_section{ name, title, group = "left"|"right"|"bottom", rows = fn(st, snap), on_select = fn(row), keys = { lhs = fn } }`；
-命名流窗口 `require("dap-ui.streams").open/append`；示例见 `examples/embedded`。
+- `:DapCoreUI panel` / `open [section]` / `close` / `toggle`
+- `:DapCoreUI open scopes|threads|console|breakpoints|watches|exceptions|disasm|memory|modules|repl|sessions`
+- 点击 winbar 标签或按 `[W]`/`[S]`/`[E]`/`[B]`/`[T]`/`[D]`/`[M]`/`[R]`/`[K]`/`[C]`/`[U]` 切换 section；`<`/`>` 或 `]v`/`[v` 切换上一个/下一个
+- 控制工具条：浮窗默认贴面板右侧外沿/右上角（空间不够自动竖排），鼠标单击执行操作且不抢焦点；`mode = "winbar"` 可回到 winbar
+- 断点 section：`<CR>` 跳转、`i` 启停、`d` 删除、`e` 编辑（所有字段）、`s` 条件、`m` 日志点
+- Threads section：`<CR>` 切帧、`x` 排除调用者（js-debug）
+- Scopes：`<CR>` 展开/收起、`s` 改变量、`y` 复制、`w` 加监视
+- Watches：`<CR>` 刷新/展开、`a`/`i` 添加、`e` 编辑、`d` 删除、`c` 复制
+- Exceptions：`<CR>` 切换、`s` 条件、`x` 清条件
+- Breakpoints 分组显示（按文件），行尾显示 condition / hit / log / ×命中次数
+- Repo：`dap-ui.prompt` 多字段浮窗表单（Tab 切字段、Up/Down 历史、`<C-s>` 提交、`<Esc>` 取消、LSP 补全）
+
+## 扩展点
+
+### 注册自定义 section
+
+```lua
+require("dap-ui").register_section({
+  name = "myview",
+  title = "My View",
+  group = "right",                -- 保留字段，dapview 中按 winbar sections 列表显示
+  rows = function(st, snap)        -- 纯函数：返回行 { id, text, hl?, path?, line?, ... }
+    return { { id = "1", text = "hello", hl = "DapViewFileName" } }
+  end,
+  on_select = function(row, ctx)   -- 可选：<CR>/双击
+    -- ctx = { core, model, panel, section }
+  end,
+  keys = { r = function(row, ctx) end }, -- 可选：section 内键位
+  visible = function(st, snap) return true end, -- 可选：是否显示此 section
+})
+```
+
+把 section 名加入 `dapview.winbar.sections` 即可显示。注册表在 `lua/dap-ui/panel/sections.lua`（`register/get/list/title/clear`）。
+
+### 命名输出流窗口
+
+```lua
+local ui = require("dap-ui")
+ui.open_stream("rtt:0", { title = "RTT ch0", height = 8 })
+ui.streams.append("rtt:0", "received bytes...\n") -- 批量合并，不打断输入
+ui.close_stream("rtt:0")
+```
+
+内置 Disassembly/Memory 也走 section 注册表；`views/disasm.lua`、`views/memory.lua` 可单独 `setup{register=false}` 关闭默认注册。
+
+## 示例
+
+- `examples/pytools`：Python 适配器辅助（venv 探测、launch.json 加载）
+- `examples/embedded`：嵌入式调试器骨架（probe-rs RTT 事件 → 命名流窗口 + 内存 section，完全走公开 API）
 
 ## 测试
 
 ```bash
-./scripts/test.sh            # 单测 + 全部集成（需要 ../dap-core.nvim）
-./scripts/test.sh unit
+./scripts/test.sh              # 单测 + 全部 headless 集成
+./scripts/test.sh unit         # 只跑单测（luajit tests/run.lua）
+./scripts/test.sh dapview      # 只跑名字含 dapview 的集成
 ```
 
+`dap-core.nvim` 默认放在 `../dap-core.nvim`，可用 `CORE_DIR` 覆盖。集成测试需要 nvim 0.10+ 与真实调试器（debugpy / 可选 lldb-dap、delve、js-debug）。脚本会传 `g:dap_core_no_persist=1` 避免污染断点文件。
 
-### Conditional keymaps (`filetypes` / `cond`)
+## 文档
 
-`require("dap-ui.keymaps").apply()` accepts mappings with `filetypes` and/or
-`cond(bufnr)`. Those are buffer-local: they are only applied to matching
-buffers, are removed automatically when the filetype changes, and can be
-re-evaluated after external state changes:
-
-```lua
-require("dap-ui.keymaps").apply({
-  mappings = {
-    ["<leader>dE"] = {
-      fn = function() require("dap_ext.probe_rs").launch(0) end,
-      desc = "embedded debug",
-      filetypes = { "rust", "c", "cpp" },
-      cond = function(bufnr)
-        return require("dap_ext.project").kind(bufnr, { quiet = true }) == "embedded"
-      end,
-    },
-  },
-})
-
--- after project/type changes:
-require("dap-ui.keymaps").refresh()
-```
-
-`M.clear_conditional()` removes all conditional buffer-local mappings while
-leaving global mappings untouched.
-
-### Help
-
-`:DapCoreUI help` opens a floating help window listing the current DAP keymaps
-and all `:DapCoreUI` subcommands (close with `q` / `<Esc>`). Map it as you like,
-e.g. `<leader>d?`.
+- `UI-DESIGN.md` — 设计约束与实现说明（中文）
+- `doc/dap-ui.txt` — Vim help（`:h dap-ui`）
+- `../dap-core.nvim/README.md` / `README.en.md` — core 文档

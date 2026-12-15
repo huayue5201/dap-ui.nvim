@@ -550,6 +550,7 @@ local KNOWN_SECTIONS = {
 	repl = true,
 	sessions = true,
 	console = true,
+	modules = true,
 }
 
 local function open_section(name)
