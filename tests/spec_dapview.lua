@@ -53,6 +53,8 @@ describe("dapview", function()
 		local s = dv.winbar_string("watches")
 		assert_true(s:find("DapViewTabSelectedSeparator# %*", 1, true) ~= nil, s)
 		assert_true(s:find("  ", 1, true) == nil, "标签之间不应出现连续空格")
+		assert_true(s:find("# Watches%*%#DapViewTabSelected#[%*", 1, true) ~= nil, "映射标识紧贴标签名")
+		assert_true(s:find("]%*%T", 1, true) ~= nil, s)
 	end)
 
 	it("关掉键位提示与自定义 section 子集", function()

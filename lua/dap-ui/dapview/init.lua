@@ -1211,7 +1211,7 @@ function M.winbar_string(current, status)
 		body = body .. winbar_hl(" " .. label, label_short)
 		if cfg.winbar.show_keymap_hints and s.keymap then
 			body = body
-				.. winbar_hl(" [", label_short)
+				.. winbar_hl("[", label_short)
 				.. winbar_hl(tostring(s.keymap), key_short)
 				.. winbar_hl("]", label_short)
 		end
