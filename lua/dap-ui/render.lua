@@ -279,31 +279,134 @@ function M.stopped_row(frame)
 	return { path = path, line = line, hl = "DapCoreStoppedLine" }
 end
 
---- 状态栏片段：纯文本，UI 只负责放进 statusline。
+-- 状态消息：状态栏与 winbar 共用同一个模型（只从 snapshot 派生，失败记忆来自 dap-ui.status）。
+local STATUS_SHORT = {
+	starting = "⟳ Starting",
+	running = "▶ Running",
+	paused = "⏸ Paused",
+	exited = "■ Exited",
+	failed = "✗ Failed",
+}
+
+local function utf8_part(s, n)
+	if vim and vim.fn and vim.fn.strcharpart then
+		if vim.fn.strchars(s) <= n then
+			return s
+		end
+		return vim.fn.strcharpart(s, 0, n - 1) .. "…"
+	end
+	if #s <= n then
+		return s
+	end
+	return s:sub(1, n - 1) .. "…"
+end
+
+--- 状态模型：{ state, config, reason, exit_code, error, progress }
+--- state ∈ idle | starting | running | paused | exited | failed
 ---@param snap table core.snapshot()
----@return string
-function M.status_text(snap)
+---@param opts { error:table? }? error = dap-ui.status.error()
+function M.status_model(snap, opts)
+	opts = opts or {}
 	local s = snap and snap.sessions and snap.sessions[1]
-	if not s then
-		return ""
+	if not s or s.phase == "detached" then
+		if opts.error then
+			return { state = "failed", stage = opts.error.stage, error = opts.error.message }
+		end
+		return { state = "idle" }
 	end
 	local phase = s.phase or "idle"
-	local base = ""
-	if phase == "stopped" then
-		local st = s.stopped or {}
-		base = "⏸ " .. (st.reason or "paused")
+	local model = { config = s.name }
+	if s.exited or phase == "terminating" or phase == "terminated" then
+		model.state = "exited"
+		model.exit_code = s.exit_code
+	elseif phase == "stopped" then
+		model.state = "paused"
+		model.reason = s.stopped and s.stopped.reason or nil
 	elseif phase == "running" then
-		base = "▶ running"
-	elseif phase == "initializing" or phase == "configuring" then
-		base = "… " .. phase
+		model.state = "running"
+	elseif phase == "starting" or phase == "initializing" or phase == "configuring" then
+		model.state = "starting"
+		local list = snap.progress
+		if type(list) == "table" and #list > 0 then
+			model.progress = list[1]
+		end
+	else
+		return { state = "idle" }
 	end
-	if base == "" then
+	if model.config == nil then
+		model.config = nil
+	end
+	return model
+end
+
+--- 状态栏片段：纯文本，UI 只负责放进 statusline。
+--- 配置名只出现在这里（截断到 20 字符）；paused 只在 exception/entry 时带原因。
+---@param snap table core.snapshot()
+---@param opts { error:table? }?
+---@return string
+function M.status_text(snap, opts)
+	local m = M.status_model(snap, opts)
+	if m.state == "idle" then
 		return ""
 	end
-	if type(s.name) == "string" and s.name ~= "" then
-		return base .. " · " .. s.name
+	local base
+	if m.state == "starting" then
+		base = "⟳ starting"
+	elseif m.state == "running" then
+		base = "▶ running"
+	elseif m.state == "paused" then
+		base = "⏸ paused"
+		if m.reason == "exception" or m.reason == "entry" then
+			base = base .. " (" .. m.reason .. ")"
+		end
+	elseif m.state == "exited" then
+		base = "■ exited"
+		if type(m.exit_code) == "number" and m.exit_code ~= 0 then
+			base = base .. " (" .. tostring(m.exit_code) .. ")"
+		end
+		return base
+	elseif m.state == "failed" then
+		local detail = m.error and utf8_part(tostring(m.error), 40) or "unknown error"
+		return "✗ failed · " .. detail
+	end
+	if type(m.config) == "string" and m.config ~= "" then
+		base = base .. " · " .. utf8_part(m.config, 20)
+	end
+	if m.state == "starting" and type(m.progress) == "table" then
+		local title = m.progress.title
+		local pct = tonumber(m.progress.percentage)
+		local ptext = nil
+		if pct then
+			ptext = (type(title) == "string" and title ~= "" and (title .. " ") or "")
+				.. tostring(math.floor(pct))
+				.. "%"
+		elseif type(title) == "string" and title ~= "" then
+			ptext = title
+		end
+		if ptext then
+			base = base .. " · " .. ptext
+		end
 	end
 	return base
+end
+
+--- winbar 上的紧凑状态：只保留图标 + 单词（配置名不放这里）。
+---@param snap table core.snapshot()
+---@param opts { error:table? }?
+---@return string
+function M.status_short(snap, opts)
+	local m = M.status_model(snap, opts)
+	local text = STATUS_SHORT[m.state]
+	if not text then
+		return ""
+	end
+	if m.state == "starting" and type(m.progress) == "table" then
+		local pct = tonumber(m.progress.percentage)
+		if pct then
+			text = text .. " " .. tostring(math.floor(pct)) .. "%"
+		end
+	end
+	return text
 end
 
 return M

@@ -36,7 +36,7 @@ describe("dap-ui.render 状态栏带配置名", function()
 		local s = render.status_text({
 			sessions = { { phase = "stopped", stopped = { reason = "breakpoint" }, name = "Rust: 当前文件" } },
 		})
-		assert_eq("⏸ breakpoint · Rust: 当前文件", s)
+		assert_eq("⏸ paused · Rust: 当前文件", s)
 	end)
 end)
 
@@ -174,23 +174,54 @@ describe("尼尔森原则相关纯函数", function()
 		assert_eq(3, #lines)
 	end)
 
-	it("状态文字附带进度百分比", function()
-		assert_eq("Paused", dv.format_status("Paused", {}))
-		assert_eq("Running · 下载 42%", dv.format_status("Running", { { title = "下载", percentage = 42.7 } }))
-		assert_eq("编译", dv.format_status("", { { title = "编译" } }))
+	it("状态模型与短状态：进度只在 starting 出现", function()
+		local r = require("dap-ui.render")
+		local starting = {
+			sessions = { { phase = "configuring", name = "Debug" } },
+			progress = { { title = "Build", percentage = 42.7 } },
+		}
+		assert_eq("⟳ Starting 42%", r.status_short(starting))
+		assert_eq("⟳ starting · Debug · Build 42%", r.status_text(starting))
+		local running = {
+			sessions = { { phase = "running", name = "Debug" } },
+			progress = { { title = "Build", percentage = 42.7 } },
+		}
+		assert_eq("▶ Running", r.status_short(running))
+		assert_eq("▶ running · Debug", r.status_text(running))
 	end)
 
-	it("状态文字附带当前配置名", function()
-		assert_eq("Running · Python: Current File", dv.format_status("Running", {}, "Python: Current File"))
-		assert_eq("Paused · Rust: 当前文件", dv.format_status("Paused", nil, "Rust: 当前文件"))
+	it("状态文字：配置名截断到 20 字符，仅 starting/running/paused 显示", function()
+		local r = require("dap-ui.render")
 		assert_eq(
-			"Paused · Rust: 当前文件",
-			dv.format_status("Paused · Rust: 当前文件", nil, "Rust: 当前文件")
+			"▶ running · Python: Current Fil…",
+			r.status_text({ sessions = { { phase = "running", name = "Python: Current File (venv)" } } })
 		)
 		assert_eq(
-			"Running · Debug · 下载 42%",
-			dv.format_status("Running", { { title = "下载", percentage = 42.7 } }, "Debug")
+			"⏸ paused · Rust: 当前文件",
+			r.status_text({
+				sessions = { { phase = "stopped", stopped = { reason = "step" }, name = "Rust: 当前文件" } },
+			})
 		)
+		assert_eq(
+			"■ exited (1)",
+			r.status_text({ sessions = { { phase = "running", exited = true, exit_code = 1, name = "Debug" } } })
+		)
+		assert_eq(
+			"■ exited",
+			r.status_text({ sessions = { { phase = "running", exited = true, exit_code = 0, name = "Debug" } } })
+		)
+		assert_eq(
+			"⏸ paused (entry)",
+			r.status_text({ sessions = { { phase = "stopped", stopped = { reason = "entry" } } } })
+		)
+	end)
+
+	it("失败状态保留到下一次启动", function()
+		local r = require("dap-ui.render")
+		local err = { stage = "launch", message = "program does not exist" }
+		assert_eq("✗ Failed", r.status_short({ sessions = {} }, { error = err }))
+		assert_eq("✗ failed · program does not exist", r.status_text({ sessions = {} }, { error = err }))
+		assert_eq("", r.status_text({ sessions = {} }))
 	end)
 
 	it("错误码翻译成可执行的中文文案", function()

@@ -17,6 +17,8 @@ local prompt = require("dap-ui.prompt")
 local repl = require("dap-ui.repl")
 local help_mod = require("dap-ui.dapview.help")
 local controls_mod = require("dap-ui.dapview.controls")
+local status_mod = require("dap-ui.status")
+local render_status = require("dap-ui.render")
 
 local M = {}
 
@@ -1078,38 +1080,14 @@ function M.winbar_string(current, status)
 	return table.concat(parts, "")
 end
 
---- 纯函数：状态栏状态文字 + 配置名 + 进度（progress 是 snapshot.progress 的数组）。
-function M.format_status(status, progress, name)
-	local out = status or ""
-	if type(name) == "string" and name ~= "" and not out:find(name, 1, true) then
-		out = out ~= "" and (out .. " · " .. name) or name
-	end
-	if type(progress) == "table" and #progress > 0 then
-		local p = progress[1]
-		local pct = tonumber(p.percentage)
-		local text = tostring(p.title or "Progress")
-		if pct then
-			text = text .. " " .. tostring(math.floor(pct)) .. "%"
-		end
-		out = out ~= "" and (out .. " · " .. text) or text
-	end
-	return out
-end
-
 function M.refresh_winbar()
 	if not (state.win and vim.api.nvim_win_is_valid(state.win)) then
 		return
 	end
-	local st = state.status
+	local st = ""
 	local ok, s0 = pcall(snap)
 	if ok and s0 then
-		local active = s0.sessions and s0.sessions[1]
-		local cname = active and active.name or nil
-		if s0.progress then
-			st = M.format_status(st, s0.progress, cname)
-		elseif type(cname) == "string" and cname ~= "" and st and st ~= "" then
-			st = M.format_status(st, nil, cname)
-		end
+		st = render_status.status_short(s0, { error = status_mod.error() })
 	end
 	if cfg.winbar.show then
 		vim.wo[state.win].winbar = M.winbar_string(state.section, st)
@@ -1938,7 +1916,6 @@ function M.on_event(event, payload)
 	end
 	if event == "session.stopped" then
 		state.had_stop = true
-		state.status = "Paused"
 		state.model:on_stopped(payload)
 		state.model:sync_threads(snap())
 		if cfg.auto_open and not M.is_open() then
@@ -1946,26 +1923,22 @@ function M.on_event(event, payload)
 		end
 		M.render()
 	elseif event == "session.continued" then
-		state.status = "Running"
 		state.model:reset({ keep_thread = true })
 		M.render()
 	elseif event == "session.exited" then
 		local code = payload and payload.exit_code
 		local suffix = code ~= nil and ("（exit code " .. tostring(code) .. "）") or ""
-		state.status = "Exited" .. suffix
 		state.model:console_append("── debuggee exited" .. suffix .. " ──", "console")
 		state.model:reset({ keep_thread = true })
 		M.render()
 	elseif event == "session.launching" then
 		-- 按 <leader>dr 立刻给反馈：面板先打开，等 attach/initialize 的那几秒不是"没反应"
 		state.had_stop = false
-		state.status = "Starting…"
 		if cfg.auto_open and not M.is_open() then
 			M.open()
 		end
 		M.render()
 	elseif event == "session.started" then
-		state.status = "Running"
 		state.model:reset()
 		local s0 = snap()
 		local sess = s0 and s0.sessions and s0.sessions[1]
@@ -1994,7 +1967,6 @@ function M.on_event(event, payload)
 		local err = payload and payload.err
 		local msg = type(err) == "table" and (err.message or err.code) or tostring(err or "unknown error")
 		local stage = payload and payload.stage or "debug"
-		state.status = "Failed to start (" .. tostring(stage) .. "）"
 		local line = "✕ Failed to start debugging (" .. tostring(stage) .. "）: " .. tostring(msg)
 		if payload and payload.hint then
 			line = line .. "\n  " .. tostring(payload.hint)
@@ -2349,7 +2321,6 @@ end
 --- 初始化：cfg 与 dap-ui/init.lua 的配置结构对齐，额外支持 `dapview` 子表。
 function M.setup(opts, core)
 	opts = opts or {}
-	state.status = nil
 	state.had_stop = false
 	state.console_filter = nil
 	state.core = core or core_mod

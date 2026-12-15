@@ -54,7 +54,13 @@
 
 完整按键默认值见 `lua/dap-ui/dapview/init.lua` 的 `DEFAULT_KEYMAPS`，面板内 `g?` 查看动态帮助。
 
-无参启动（`launch` / `launch_default`）按以下优先级决定用哪条配置：**当前项目上次用过的配置 → filetype 绑定配置 → 按语言自动生成 → 弹选择菜单**。所选配置名会在启动通知、状态栏片段与 dapview winbar 状态里显示。
+无参启动（`launch` / `launch_default`）按以下优先级决定用哪条配置：**当前项目上次用过的配置 → filetype 绑定配置 → 按语言自动生成 → 弹选择菜单**。所选配置名会在状态栏片段与 dapview winbar 里显示。
+
+状态消息统一由 `render.status_model(snap)` 从 snapshot 派生，状态栏与 winbar 共用一套状态：
+
+- 状态栏：`⟳ starting · <配置> [· 进度]`、`▶ running · <配置>`、`⏸ paused [(exception|entry)] · <配置>`、`■ exited [(退出码)]`、`✗ failed · <短错误>`；
+- winbar：只显示紧凑状态 `⟳ Starting 42%` / `▶ Running` / `⏸ Paused` / `■ Exited` / `✗ Failed`；
+- 配置名只出现在状态栏（截断到 20 字符）；退出码为零时不显示，非零退出在通知与 Console 里提示；失败状态保留到下一次启动。
 
 ## 配置示例
 

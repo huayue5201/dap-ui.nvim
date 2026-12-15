@@ -100,10 +100,14 @@ describe("dap-ui.render", function()
 		assert_eq("", render.status_text(nil))
 		assert_eq("▶ running", render.status_text({ sessions = { { phase = "running" } } }))
 		assert_eq(
-			"⏸ breakpoint",
+			"⏸ paused",
 			render.status_text({ sessions = { { phase = "stopped", stopped = { reason = "breakpoint" } } } })
 		)
-		assert_eq("… initializing", render.status_text({ sessions = { { phase = "initializing" } } }))
+		assert_eq("⟳ starting", render.status_text({ sessions = { { phase = "initializing" } } }))
+		assert_eq(
+			"⏸ paused (exception)",
+			render.status_text({ sessions = { { phase = "stopped", stopped = { reason = "exception" } } } })
+		)
 	end)
 end)
 

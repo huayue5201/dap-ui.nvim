@@ -183,7 +183,7 @@ function M.status()
 	if not ok or not snap then
 		return ""
 	end
-	return render.status_text(snap)
+	return render.status_text(snap, { error = require("dap-ui.status").error() })
 end
 
 local function subscribe()
@@ -210,23 +210,19 @@ local function subscribe()
 		end
 	end)
 	on("session.launching", function(payload)
+		require("dap-ui.status").clear()
 		local spec = payload and payload.spec
 		local name = type(spec) == "table" and (spec.name or (spec.arguments and spec.arguments.name)) or nil
 		util.schedule(function()
-			vim.notify(
-				"dap: starting debug session" .. (name and (" · " .. tostring(name)) or "") .. "…",
-				vim.log.levels.INFO
-			)
+			vim.notify("dap: starting" .. (name and (" " .. tostring(name)) or "") .. "…", vim.log.levels.INFO)
 		end)
 		if panel then
 			panel.on_event("session.launching", payload)
 		end
 	end)
 	on("session.running", function(payload)
+		require("dap-ui.status").clear()
 		inline.reset_history()
-		util.schedule(function()
-			vim.notify("dap: debug session started", vim.log.levels.INFO)
-		end)
 		if panel then
 			panel.on_event("session.started", payload)
 		end
@@ -256,6 +252,7 @@ local function subscribe()
 		if payload and type(payload) == "table" then
 			payload.hint = hint
 		end
+		require("dap-ui.status").set_error(payload)
 		util.schedule(function()
 			local text = "dap-ui: failed to start debugging (" .. tostring(stage) .. "）: " .. tostring(msg)
 			if hint then
@@ -265,6 +262,14 @@ local function subscribe()
 		end)
 		if panel then
 			panel.on_event("session.error", payload)
+		end
+	end)
+	on("session.exited", function(payload)
+		local code = payload and payload.exit_code
+		if type(code) == "number" and code ~= 0 then
+			util.schedule(function()
+				vim.notify("dap: debuggee exited with code " .. tostring(code), vim.log.levels.WARN)
+			end)
 		end
 	end)
 	for _, ev in ipairs({

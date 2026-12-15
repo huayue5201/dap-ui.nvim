@@ -230,9 +230,6 @@ function M.run(target, overrides, depth)
 			pcall(function()
 				require("dap-ext.projects").remember(name)
 			end)
-			util.schedule(function()
-				vim.notify("dap-ui: launched " .. name, vim.log.levels.INFO)
-			end)
 		end
 		return session
 	end
