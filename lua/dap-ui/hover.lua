@@ -244,6 +244,70 @@ function M.close()
 	close_float(false)
 end
 
+local HL_DEFAULTS = {
+	DapHoverExpr = { link = "Title" },
+	DapHoverType = { link = "Comment" },
+	DapHoverName = { link = "Identifier" },
+	DapHoverExpandable = { link = "Function" },
+	DapHoverBoolean = { link = "Boolean" },
+	DapHoverNumber = { link = "Number" },
+	DapHoverString = { link = "String" },
+	DapHoverFunction = { link = "Function" },
+	DapHoverConstant = { link = "Constant" },
+	DapHoverError = { link = "DiagnosticError" },
+}
+
+local function define_hl()
+	for name, def in pairs(HL_DEFAULTS) do
+		if vim.fn.hlexists(name) == 0 then
+			vim.api.nvim_set_hl(0, name, { link = def.link, default = true })
+		end
+	end
+end
+
+--- 按 adapter 给的类型（或值字面量）选高亮组。
+function M.value_hl(t, value)
+	local ty = tostring(t or ""):lower()
+	if ty ~= "" then
+		if ty:find("bool", 1, true) then
+			return "DapHoverBoolean"
+		end
+		if
+			ty:find("float", 1, true)
+			or ty:find("double", 1, true)
+			or ty:find("number", 1, true)
+			or ty:find("int", 1, true)
+			or ty:match("^[iuf]%d+$")
+			or ty:find("usize", 1, true)
+			or ty:find("isize", 1, true)
+			or ty:find("char", 1, true)
+			or ty:find("integer", 1, true)
+		then
+			return "DapHoverNumber"
+		end
+		if ty:find("string", 1, true) or ty:find("str", 1, true) or ty:find("text", 1, true) then
+			return "DapHoverString"
+		end
+		if ty:find("function", 1, true) or ty:find("fn", 1, true) or ty:find("method", 1, true) then
+			return "DapHoverFunction"
+		end
+	end
+	local s = tostring(value or "")
+	if s == "true" or s == "false" or s == "nil" or s == "null" or s == "None" then
+		return "DapHoverBoolean"
+	end
+	if s:match("^%-?%d+%.?%d*$") or s:match("^0[xX]%x+$") then
+		return "DapHoverNumber"
+	end
+	if s:match('^".*"$') or s:match("^'.*'$") then
+		return "DapHoverString"
+	end
+	if s:match("^function") or s:match("^fn ") then
+		return "DapHoverFunction"
+	end
+	return "DapHoverConstant"
+end
+
 local function build_float_lines(st)
 	local lines, rows = {}, {}
 	local function add(text, row)
@@ -252,11 +316,16 @@ local function build_float_lines(st)
 	end
 	if st.plain then
 		for _, l in ipairs(st.plain) do
-			add(tostring(l))
+			local text = tostring(l)
+			local row = { kind = "text" }
+			if text:find("✕", 1, true) then
+				row.spans = { { 0, #text, "DapHoverError" } }
+			end
+			add(text, row)
 		end
 		return lines, rows
 	end
-	add(st.expr)
+	add(st.expr, { kind = "expr", spans = { { 0, #st.expr, "DapHoverExpr" } } })
 	local root = st.root
 	if not root then
 		return lines, rows
@@ -268,19 +337,26 @@ local function build_float_lines(st)
 	if #value > 400 then
 		value = value:sub(1, 400) .. "…"
 	end
+	local spans = {}
+	if #prefix > 0 then
+		spans[#spans + 1] = { 0, #prefix, "DapHoverExpandable" }
+	end
+	spans[#spans + 1] = { #prefix, #prefix + #value, M.value_hl(root.type, root.value) }
 	add(prefix .. value, {
 		kind = "value",
 		node_id = "root",
 		ref = can and root.ref or nil,
 		expandable = can,
+		spans = spans,
 	})
 	if root.type and root.type ~= "" and not value:find(root.type, 1, true) then
-		add("type: " .. root.type)
+		add("type: " .. root.type, { kind = "type", spans = { { 0, #root.type + 6, "DapHoverType" } } })
 	end
 	local function walk(ref, depth, parent)
 		local vars = st.vars[ref]
 		if type(vars) == "table" and vars.error then
-			add(string.rep("  ", depth) .. "✕ " .. tostring(vars.error))
+			local text = string.rep("  ", depth) .. "✕ " .. tostring(vars.error)
+			add(text, { kind = "error", spans = { { 0, #text, "DapHoverError" } } })
 			return
 		end
 		if not vars then
@@ -297,10 +373,28 @@ local function build_float_lines(st)
 			if #val > 400 then
 				val = val:sub(1, 400) .. "…"
 			end
-			add(
-				string.rep("  ", depth) .. p2 .. tostring(v.name) .. (#val > 0 and " = " .. val or ""),
-				{ kind = "var", node_id = nid, ref = can2 and child_ref or nil, expandable = can2 }
-			)
+			local indent = string.rep("  ", depth)
+			local name = tostring(v.name)
+			local text = indent .. p2 .. name .. (#val > 0 and " = " .. val or "")
+			local vspans = {}
+			local cursor = #indent
+			if #p2 > 0 then
+				vspans[#vspans + 1] = { cursor, cursor + #p2, "DapHoverExpandable" }
+				cursor = cursor + #p2
+			end
+			vspans[#vspans + 1] = { cursor, cursor + #name, "DapHoverName" }
+			cursor = cursor + #name
+			if #val > 0 then
+				local vstart = cursor + 3 -- " = "
+				vspans[#vspans + 1] = { vstart, vstart + #val, M.value_hl(v.type, v.value) }
+			end
+			add(text, {
+				kind = "var",
+				node_id = nid,
+				ref = can2 and child_ref or nil,
+				expandable = can2,
+				spans = vspans,
+			})
 			if can2 and open2 then
 				walk(child_ref, depth + 1, nid)
 			end
@@ -328,6 +422,20 @@ local function render_float(st)
 	pcall(function()
 		vim.bo[st.buf].modifiable = false
 	end)
+	define_hl()
+	local ns = vim.api.nvim_create_namespace("dap-ui-hover")
+	pcall(vim.api.nvim_buf_clear_namespace, st.buf, ns, 0, -1)
+	for i, row in ipairs(rows) do
+		for _, sp in ipairs(row.spans or {}) do
+			local s_col, e_col, hl = sp[1], sp[2], sp[3]
+			if e_col > s_col and hl then
+				pcall(vim.api.nvim_buf_set_extmark, st.buf, ns, i - 1, s_col, {
+					end_col = e_col,
+					hl_group = hl,
+				})
+			end
+		end
+	end
 	local width = 0
 	for _, l in ipairs(lines) do
 		width = math.max(width, vim.fn.strdisplaywidth(l))
