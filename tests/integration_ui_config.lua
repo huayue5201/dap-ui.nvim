@@ -128,14 +128,17 @@ end
 local joined = table.concat(vt_text)
 check(joined:find("x2", 1, true) ~= nil, "count_format 生效", joined)
 check(joined:find("if abcde…", 1, true) ~= nil, "vtext 前缀/截断生效", joined)
-local vt_bg_ok = #vt > 0
+local vt_combine_ok = l2 and l2.hl_mode == "combine"
+local vt_hls = {}
 for _, c in ipairs(vt) do
 	local g = type(c[2]) == "string" and c[2] or nil
-	if not g or hl(g).bg ~= 0x222222 then
-		vt_bg_ok = false
-	end
+	vt_hls[#vt_hls + 1] = tostring(g)
 end
-check(vt_bg_ok, "行尾虚拟文本带上断点行背景色（避免高亮被截断）", joined)
+check(
+	vt_combine_ok and #vt > 0,
+	"行尾虚拟文本用 hl_mode=combine 继承有效行背景（避免高亮被截断/错色）",
+	vim.inspect(vt_hls)
+)
 local l3 = by_line[2]
 check(l3 and vim.trim(l3.sign_text or "") == "C", "按类型图标生效", l3 and l3.sign_text)
 check(l3 and l3.sign_hl_group == "DapCoreBreakpointKindColumn", "按类型颜色生效", l3 and l3.sign_hl_group)

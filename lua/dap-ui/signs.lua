@@ -190,33 +190,6 @@ end
 
 --- 用 core 的断点列表重绘。
 ---@param list table[] core.snapshot().breakpoints.list
--- 行尾虚拟文本（条件/日志/命中次数等）需要带上断点行高亮的背景色：
--- 否则 eol virt_text 的 hl 组没有 bg，Neovim 会用 Normal 背景在整行高亮里
--- 挖出一块缺口（看起来像高亮在虚拟文本处被截断）。
-local text_hl_cache = {}
-local function line_text_hl(base_hl, line_hl_group)
-	if not line_hl_group then
-		return base_hl
-	end
-	local lh = vim.api.nvim_get_hl(0, { name = line_hl_group, link = false })
-	local bg = lh and lh.bg
-	if not bg then
-		return base_hl
-	end
-	local key = base_hl .. "@" .. string.format("%06x", bg)
-	if not text_hl_cache[key] then
-		local resolved = vim.api.nvim_get_hl(0, { name = base_hl, link = false }) or {}
-		local def = {}
-		for k, v in pairs(resolved) do
-			def[k] = v
-		end
-		def.bg = bg
-		vim.api.nvim_set_hl(0, key, def)
-		text_hl_cache[key] = key
-	end
-	return key
-end
-
 function M.apply(list)
 	M.clear()
 	local rows = render.breakpoint_rows(list)
@@ -232,22 +205,21 @@ function M.apply(list)
 		local bufnr = buf_for(row.path)
 		if bufnr then
 			local line_hl = M._line_hl or line_hl_opts()
-			local line_hl_group = line_hl and line_hl.hl or nil
 			local chunks = {}
 			local label = render.count_label(row)
 			if label then
-				chunks[#chunks + 1] = { label, line_text_hl("DapCoreBreakpointCount", line_hl_group) }
+				chunks[#chunks + 1] = { label, "DapCoreBreakpointCount" }
 			end
 			for _, id in ipairs(row.ids or {}) do
 				local bp = by_id[id]
 				local vt = bp and render.breakpoint_vtext(bp)
 				if vt then
-					chunks[#chunks + 1] = { " " .. vt, line_text_hl("DapCoreBreakpointVText", line_hl_group) }
+					chunks[#chunks + 1] = { " " .. vt, "DapCoreBreakpointVText" }
 				end
 			end
 			if hit_path == row.path and hit_line == row.line and not hit_shown then
 				hit_shown = true
-				chunks[#chunks + 1] = { "  ƒ " .. hit_name, line_text_hl("DapCoreFunctionHit", line_hl_group) }
+				chunks[#chunks + 1] = { "  ƒ " .. hit_name, "DapCoreFunctionHit" }
 			end
 			local virt_text = (#chunks > 0) and chunks or nil
 			local ok, mark = pcall(vim.api.nvim_buf_set_extmark, bufnr, namespace(), row.line - 1, 0, {
@@ -256,6 +228,10 @@ function M.apply(list)
 				priority = row.priority,
 				virt_text = virt_text,
 				virt_text_pos = virt_text and "eol" or nil,
+				-- combine：行尾虚拟文本的背景继承所在行的有效行高亮（包括停住行
+				-- 覆盖在断点行之上时的颜色），否则虚拟文本处会出现背景缺口/错色，
+				-- 看起来像整行高亮被截断。
+				hl_mode = virt_text and "combine" or nil,
 			})
 			if ok then
 				tracked[bufnr] = true
@@ -289,6 +265,7 @@ function M.apply(list)
 				priority = 60,
 				virt_text = { { "  ƒ " .. hit_name, "DapCoreFunctionHit" } },
 				virt_text_pos = "eol",
+				hl_mode = "combine",
 			})
 			if ok then
 				tracked[bufnr] = true
