@@ -226,8 +226,6 @@ function M.apply(list)
 				sign_text = row.text,
 				sign_hl_group = row.hl,
 				priority = row.priority,
-				line_hl_group = line_hl and line_hl.hl or nil,
-				hl_eol = line_hl ~= nil,
 				virt_text = virt_text,
 				virt_text_pos = virt_text and "eol" or nil,
 			})
@@ -235,6 +233,22 @@ function M.apply(list)
 				tracked[bufnr] = true
 				placed[bufnr] = placed[bufnr] or {}
 				table.insert(placed[bufnr], { mark = mark, line = row.line, ids = row.ids })
+				-- 行高亮单独用一条只负责 line_hl_group 的 extmark：
+				-- 和 sign_text/virt_text 混在同一条 extmark 时，eol 虚拟文本会让 hl_eol 失效（高亮在行尾被截断）。
+				if line_hl and line_hl.hl then
+					pcall(
+						vim.api.nvim_buf_set_extmark,
+						bufnr,
+						namespace(),
+						row.line - 1,
+						0,
+						{
+							line_hl_group = line_hl.hl,
+							hl_eol = true,
+							priority = tonumber(line_hl.priority) or 10,
+						}
+					)
+				end
 				hl[row.hl] = true
 				local ok_drift, drift = pcall(require, "dap-ui.drift")
 				if ok_drift then

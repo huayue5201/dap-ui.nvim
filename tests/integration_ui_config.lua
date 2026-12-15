@@ -93,10 +93,24 @@ local list = {
 ui.signs.apply(list)
 local ns = vim.api.nvim_create_namespace("dap-ui-signs")
 local marks = vim.api.nvim_buf_get_extmarks(bufnr, ns, 0, -1, { details = true })
-check(#marks == 2, "同一行合并：两行断点两条 extmark", #marks)
-local by_line = {}
+local sign_marks, line_hl_marks = {}, {}
 for _, m in ipairs(marks) do
+	if m[4].sign_text then
+		sign_marks[#sign_marks + 1] = m
+	elseif m[4].line_hl_group then
+		line_hl_marks[#line_hl_marks + 1] = m
+	end
+end
+check(#sign_marks == 2, "同一行合并：两行断点两条 sign extmark", #sign_marks)
+local by_line = {}
+for _, m in ipairs(sign_marks) do
 	by_line[m[2]] = m[4]
+end
+local line_hl_ok = false
+for _, m in ipairs(line_hl_marks) do
+	if m[2] == 1 and m[4].line_hl_group == "DapCoreBreakpointLine" then
+		line_hl_ok = true
+	end
 end
 local l2 = by_line[1]
 check(
@@ -105,7 +119,7 @@ check(
 	l2 and l2.sign_text
 )
 check(l2 and l2.sign_hl_group == "DapCoreBreakpointRejected", "同一行状态色", l2 and l2.sign_hl_group)
-check(l2 and l2.line_hl_group == "DapCoreBreakpointLine", "断点行高亮已贴上", l2 and l2.line_hl_group)
+check(line_hl_ok, "断点行高亮已贴上（独立 extmark，hl_eol 不被行尾虚拟文本截断）")
 local vt = l2 and l2.virt_text or {}
 local vt_text = {}
 for _, c in ipairs(vt) do
