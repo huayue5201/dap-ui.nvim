@@ -146,9 +146,14 @@ function M.edit(config, opts)
 end
 
 --- 选一个配置（vim.ui.select），回调拿到配置表。
+--- opts.configurations 可以限定候选列表（例如当前 filetype 下的配置）。
 function M.pick(cb, opts)
 	opts = opts or {}
-	local list = require("dap-core").snapshot().configurations or {}
+	local list = opts.configurations
+	if not list then
+		local snap = require("dap-core").snapshot()
+		list = snap.configurations or {}
+	end
 	if #list == 0 then
 		util.schedule(function()
 			vim.notify(
@@ -310,18 +315,21 @@ function M.pick_compound(opts)
 	end)
 end
 
---- 无参启动：项目上次用过的配置 → 文件类型绑定 → 让用户选。
+--- 无参启动：项目上次用过的配置 → 当前 filetype 的配置（1 条直接启动，多条选择）→ 让用户选。
 --- 顺序里"项目记忆"在最前：同一个项目第二次启动不该被 filetype 绑定抢走。
---- 配置由用户管理（config.add / config.set_filetype / load_launch_json），插件不自动生成。
+--- 配置由用户管理：dap.configurations.<filetype> = {...}、config.add / load_launch_json，插件不自动生成。
 function M.launch_default()
 	local core = require("dap-core")
 	local remembered = M.last_config_name()
 	if remembered then
 		return M.run(remembered)
 	end
-	local config = core.default_configuration()
-	if config then
-		return M.run(config.name)
+	local list = core.configurations_for()
+	if #list == 1 then
+		return M.run(list[1].name)
+	end
+	if #list > 1 then
+		return M.pick_and_run({ configurations = list })
 	end
 	return M.pick_and_run()
 end

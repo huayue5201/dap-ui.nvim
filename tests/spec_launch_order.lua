@@ -29,6 +29,12 @@ describe("launch_default 优先级", function()
 				end
 				return nil
 			end,
+			configurations_for = function()
+				if state.bound then
+					return { state.bound }
+				end
+				return {}
+			end,
 			configurations = function()
 				return state.configs or {}
 			end,
