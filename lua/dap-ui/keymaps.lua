@@ -196,8 +196,183 @@ M.defaults = {
 	["[B"] = { action = "prev_breakpoint", desc = "dap: previous breakpoint" },
 }
 
+-- 条件键位状态：带 filetypes / cond 的映射只在匹配的 buffer 上挂 buffer-local 键位。
+-- 重新调用 apply() 会先清掉上一轮的条件键位，再按新配置重建（与全局映射覆盖语义一致）。
+local cond_state = { specs = {}, group = nil }
+
+local function modes_of(spec)
+	if type(spec.modes) == "table" then
+		return spec.modes
+	end
+	return { spec.modes }
+end
+
+local function drop_spec(spec)
+	for buf in pairs(spec.applied) do
+		if vim.api.nvim_buf_is_valid(buf) then
+			for _, mode in ipairs(modes_of(spec)) do
+				pcall(vim.api.nvim_buf_del_keymap, buf, mode, spec.lhs)
+			end
+		end
+	end
+end
+
+--- 移除某个 lhs 已有的条件键位（重新 apply 同一键位时替换语义）。
+local function drop_spec_lhs(lhs)
+	for i = #cond_state.specs, 1, -1 do
+		local spec = cond_state.specs[i]
+		if spec.lhs == lhs then
+			drop_spec(spec)
+			table.remove(cond_state.specs, i)
+		end
+	end
+end
+
+local function cleanup_conditional()
+	for _, spec in ipairs(cond_state.specs) do
+		drop_spec(spec)
+	end
+	cond_state.specs = {}
+	if cond_state.group and vim.api.nvim_del_augroup_by_id then
+		pcall(vim.api.nvim_del_augroup_by_id, cond_state.group)
+	end
+	cond_state.group = nil
+end
+
+local function buf_matches(spec, bufnr)
+	if not vim.api.nvim_buf_is_valid(bufnr) or not vim.api.nvim_buf_is_loaded(bufnr) then
+		return false
+	end
+	if spec.filetypes and not vim.tbl_contains(spec.filetypes, vim.bo[bufnr].filetype) then
+		return false
+	end
+	if spec.cond and not spec.cond(bufnr) then
+		return false
+	end
+	return true
+end
+
+local function apply_to_buf(spec, bufnr)
+	if not buf_matches(spec, bufnr) then
+		return
+	end
+	vim.keymap.set(modes_of(spec), spec.lhs, spec.rhs, {
+		buffer = bufnr,
+		desc = spec.desc,
+		silent = true,
+	})
+	spec.applied[bufnr] = true
+end
+
+local function unapply_from_buf(spec, bufnr)
+	if not spec.applied[bufnr] then
+		return
+	end
+	if buf_matches(spec, bufnr) then
+		return
+	end
+	if vim.api.nvim_buf_is_valid(bufnr) then
+		for _, mode in ipairs(modes_of(spec)) do
+			pcall(vim.api.nvim_buf_del_keymap, bufnr, mode, spec.lhs)
+		end
+	end
+	spec.applied[bufnr] = nil
+end
+
+local function ensure_group()
+	if cond_state.group and vim.api.nvim_create_augroup then
+		return cond_state.group
+	end
+	if not (vim.api.nvim_create_augroup and vim.api.nvim_create_autocmd) then
+		return nil
+	end
+	cond_state.group = vim.api.nvim_create_augroup("dap-ui-keymaps", { clear = true })
+	vim.api.nvim_create_autocmd("FileType", {
+		group = cond_state.group,
+		callback = function(ev)
+			for _, spec in ipairs(cond_state.specs) do
+				unapply_from_buf(spec, ev.buf)
+				apply_to_buf(spec, ev.buf)
+			end
+		end,
+	})
+	vim.api.nvim_create_autocmd("BufWipeout", {
+		group = cond_state.group,
+		callback = function(ev)
+			for _, spec in ipairs(cond_state.specs) do
+				spec.applied[ev.buf] = nil
+			end
+		end,
+	})
+	return cond_state.group
+end
+
+local function wrap(fn)
+	return function()
+		local ok, err = pcall(fn)
+		if not ok then
+			vim.notify("dap: " .. tostring(err), vim.log.levels.ERROR)
+		end
+	end
+end
+
+--- 重新评估所有带 filetypes / cond 的键位（条件由真变假时移除，由假变真时补上）。
+-- 项目类型等外部状态变化后可调用。
+function M.refresh()
+	if #cond_state.specs == 0 then
+		return
+	end
+	for _, spec in ipairs(cond_state.specs) do
+		for _, buf in ipairs(vim.api.nvim_list_bufs()) do
+			apply_to_buf(spec, buf)
+			unapply_from_buf(spec, buf)
+		end
+	end
+end
+
+--- 清除所有条件键位（不影响全局键位）。
+function M.clear_conditional()
+	cleanup_conditional()
+end
+
+--- 解析一条映射定义。
+---@return { fn: fun(), desc: string, filetypes: string[]?, cond: fun(integer): boolean?, modes: string|string[] }
+local function resolve_mapping(lhs, def)
+	if type(def) == "function" then
+		return { fn = def, desc = "dap", modes = "n" }
+	end
+	if type(def) == "string" then
+		local fn = M.actions[def]
+		assert(fn, "unknown dap-ui keymap action: " .. tostring(def))
+		return { fn = fn, desc = "dap: " .. def, modes = "n" }
+	end
+	assert(
+		type(def) == "table",
+		"dap-ui keymap mapping for " .. tostring(lhs) .. " must be a function, action name or table"
+	)
+	local fn = def.fn or def.run or def.callback
+	if not fn and def.action then
+		fn = M.actions[def.action]
+	end
+	assert(fn, "unknown dap-ui keymap action: " .. tostring(def.action or lhs))
+	return {
+		fn = type(fn) == "function" and fn or nil,
+		raw_rhs = type(fn) == "string" and fn or nil,
+		desc = def.desc or ("dap: " .. tostring(def.action or "mapping")),
+		filetypes = def.filetypes,
+		cond = def.cond,
+		modes = def.modes or "n",
+	}
+end
+
 --- 应用键位。
----@param opts table? { mappings = { lhs -> action|fun() }, defaults = boolean, prefix = string }
+---@param opts table? {
+---   mappings = { lhs -> action|fun()|{ action?:string, fn?:fun(), desc?:string, filetypes?:string[], cond?:fun(bufnr):boolean, modes?:string|string[] } },
+---   defaults = boolean,
+---   prefix = string,
+--- }
+--- 带 `filetypes` 或 `cond` 的映射是 buffer-local 的：只在匹配的 buffer 上出现，
+--- 切换 filetype 自动回收；外部状态变化后可调用 M.refresh() 重新评估。
 function M.apply(opts)
 	opts = opts or {}
 	local mappings = {}
@@ -210,25 +385,40 @@ function M.apply(opts)
 		mappings[opts.prefix and (opts.prefix .. lhs) or lhs] = def
 	end
 	local out = {}
+	local new_specs = {}
 	for lhs, def in pairs(mappings) do
-		local fn, desc
-		if type(def) == "function" then
-			fn, desc = def, "dap"
-		elseif type(def) == "string" then
-			fn, desc = M.actions[def], "dap: " .. def
-		else
-			fn = M.actions[def.action]
-			desc = def.desc or ("dap: " .. tostring(def.action))
-		end
-		assert(fn, "unknown dap-ui keymap action: " .. tostring(type(def) == "table" and def.action or def))
+		local resolved = resolve_mapping(lhs, def)
 		local lhs_final = type(lhs) == "string" and lhs:gsub("<leader>", vim.g.mapleader or "\\") or lhs
-		vim.keymap.set("n", lhs_final, function()
-			local ok, err = pcall(fn)
-			if not ok then
-				vim.notify("dap: " .. tostring(err), vim.log.levels.ERROR)
+		local wrapped = resolved.raw_rhs or wrap(resolved.fn)
+		-- 同一 lhs 的旧条件键位先撤掉（全局映射则由 vim.keymap.set 覆盖）
+		drop_spec_lhs(lhs_final)
+		local is_conditional = resolved.filetypes ~= nil or resolved.cond ~= nil
+		if is_conditional then
+			local spec = {
+				lhs = lhs_final,
+				rhs = wrapped,
+				desc = resolved.desc,
+				filetypes = resolved.filetypes,
+				cond = resolved.cond,
+				modes = resolved.modes,
+				applied = {},
+			}
+			new_specs[#new_specs + 1] = spec
+		else
+			vim.keymap.set("n", lhs_final, wrapped, { desc = resolved.desc, silent = true })
+		end
+		out[lhs_final] = resolved.desc
+	end
+	if #new_specs > 0 then
+		for _, spec in ipairs(new_specs) do
+			cond_state.specs[#cond_state.specs + 1] = spec
+		end
+		ensure_group()
+		for _, spec in ipairs(new_specs) do
+			for _, buf in ipairs(vim.api.nvim_list_bufs()) do
+				apply_to_buf(spec, buf)
 			end
-		end, { desc = desc, silent = true })
-		out[lhs_final] = desc
+		end
 	end
 	return out
 end

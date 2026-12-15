@@ -117,6 +117,36 @@ Disassembly（`D`）与 Memory（`M`）内置在 dapview 中：Disassembly 按 `
 ./scripts/test.sh unit
 ```
 
+
+### Conditional keymaps (`filetypes` / `cond`)
+
+`require("dap-ui.keymaps").apply()` accepts mappings with `filetypes` and/or
+`cond(bufnr)`. Those are buffer-local: they are only applied to matching
+buffers, are removed automatically when the filetype changes, and can be
+re-evaluated after external state changes:
+
+```lua
+require("dap-ui.keymaps").apply({
+  defaults = false,
+  mappings = {
+    ["<leader>dE"] = {
+      fn = function() require("dap_ext.probe_rs").launch(0) end,
+      desc = "embedded debug",
+      filetypes = { "rust", "c", "cpp" },
+      cond = function(bufnr)
+        return require("dap_ext.project").kind(bufnr, { quiet = true }) == "embedded"
+      end,
+    },
+  },
+})
+
+-- after project/type changes:
+require("dap-ui.keymaps").refresh()
+```
+
+`M.clear_conditional()` removes all conditional buffer-local mappings while
+leaving global mappings untouched.
+
 ### Help
 
 `:DapCoreUI help` opens a floating help window listing the current DAP keymaps
