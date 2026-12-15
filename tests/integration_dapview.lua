@@ -115,7 +115,12 @@ vim.wait(3000, function()
 end, 20)
 local threads_text = text()
 check(threads_text:find("MainThread", 1, true) ~= nil, "显示线程名")
-check(threads_text:find("\tadd", 1, true) ~= nil, "帧行用 tab 缩进")
+check(threads_text:find("\t", 1, true) ~= nil, "帧行用 tab 缩进", threads_text)
+check(
+	threads_text:find("\t" .. dv.cfg.icons.frame_current .. " add", 1, true) ~= nil,
+	"当前帧前面有 ▶ 标记",
+	threads_text
+)
 check(threads_text:find("%.py:%d+") ~= nil, "帧行带 path:line", threads_text)
 check(
 	threads_text:find(dv.cfg.icons.pause .. " MainThread", 1, true) ~= nil,
