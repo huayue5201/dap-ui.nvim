@@ -325,7 +325,9 @@ local function render_float(st)
 	end)
 	vim.api.nvim_buf_set_lines(st.buf, 0, -1, false, lines)
 	st.rows = rows
-	pcall(vim.bo[st.buf].modifiable, false)
+	pcall(function()
+		vim.bo[st.buf].modifiable = false
+	end)
 	local width = 0
 	for _, l in ipairs(lines) do
 		width = math.max(width, vim.fn.strdisplaywidth(l))
@@ -502,11 +504,16 @@ function M.hover(opts)
 					end
 				end
 			end
-			if buf then
+			if buf and win then
+				pcall(vim.api.nvim_win_set_config, win, { focusable = true })
 				st_new.win, st_new.buf = win, buf
 				state = st_new
 				render_float(st_new)
 				attach_float_keys(buf, source_win)
+				-- 可展开的值直接把焦点放进浮窗：<CR> 立即展开，q/Esc 返回源码
+				if st_new.root and type(st_new.root.ref) == "number" and st_new.root.ref > 0 then
+					focus_float(st_new)
+				end
 			end
 		end)
 	end
