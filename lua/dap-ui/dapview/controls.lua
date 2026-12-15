@@ -109,11 +109,12 @@ function M.place(editor_w, editor_h, panel_row, panel_col, panel_w, panel_h, sha
 	if panel_col >= w then
 		return top, panel_col - w
 	end
-	if panel_row - h >= 0 then
-		return panel_row - h, right_col
+	-- 上方放置：再上移一格，避开窗口之间的边框/状态线
+	if panel_row - h - 1 >= 0 then
+		return panel_row - h - 1, right_col
 	end
-	if panel_row + panel_h + h <= eh then
-		return panel_row + panel_h, right_col
+	if panel_row + panel_h + h + 1 <= eh then
+		return panel_row + panel_h + 1, right_col
 	end
 	local max_top = panel_row + panel_h - h
 	if top > max_top then
