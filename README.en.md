@@ -8,7 +8,7 @@ Official UI plugin for [`dap-core.nvim`](../dap-core.nvim): dapview panel, break
 
 ## Features
 
-- **dapview layout (default)**: one-window + winbar tabs in the spirit of nvim-dap-view; mouse clicks and tab hotkeys; floating control toolbar (continue/step/stop, configurable position/vertical/winbar mode).
+- **dapview layout**: one-window + winbar tabs in the spirit of nvim-dap-view; mouse clicks and tab hotkeys; floating control toolbar (continue/step/stop, configurable position/vertical/winbar mode).
 - **Sections**: Watches / Scopes / Exceptions / Breakpoints / Threads / Disassembly / Memory / REPL / Sessions / Console / Modules, extensible via `register_section`.
 - **Breakpoint UI**: `<leader>db` toggles a line breakpoint with no UI; `<leader>dB` opens an inline breakpoint-type menu below the cursor line (line/conditional-log/column/function/data/hardware/exception) and then a single line-anchored float with one row per field (Tab next field, `<C-s>`/`<CR>` save, `<Esc>` cancel, Up/Down history, LSP completion). Status glyphs and per-kind icons/colors, line-side condition/hit/log/×hit-count annotations, cross-file `]B`/`[B`, forms for conditional/column/function/data/hardware/exception breakpoints, per-project persistence (provided by core by default), automatic per-kind highlighting.
 - **Evaluation & hover**: `<leader>dve` / `K` evaluates at the cursor in a float; a second `K` focuses the float, tree nodes expand with `<CR>`, `q`/`Esc` closes; hover/inline values clear automatically on resume/exit.
@@ -53,9 +53,8 @@ dap.configurations.python = {
 }
 
 require("dap-ui").setup({
-  layout = "dapview",
   dapview = {
-    winbar = { sections = { "watches", "scopes", "exceptions", "breakpoints", "threads", "disasm", "memory", "repl", "sessions", "console" } },
+    winbar = { sections = { "watches", "scopes", "exceptions", "breakpoints", "threads", "disasm", "memory", "repl", "sessions", "console", "streams", "log", "streams", "log" } },
     windows = { position = "below", size = 0.25 },
   },
 })
@@ -118,11 +117,11 @@ Call `require("dap-ui.keymaps").refresh()` to re-evaluate conditions (e.g. after
 | `watch <expr>` | Add a watch expression |
 | `eval [expr]` | Evaluate in the current frame and dump to console |
 | `hover` | Evaluate at cursor in a floating window (same as `K`) |
-| `repl [expr]` / `repl-buf` | REPL section / standalone REPL buffer |
-| `log` / `log-level [level]` | Wire log window / set log level (error/warn/info/debug) |
+| `repl [expr]` | Evaluate in the REPL section |
+| `log` / `log-level [level]` | Wire log section (shown when logging is enabled) / set log level (error/warn/info/debug) |
 | `memory [addr\|expr]` / `disasm` | Memory / disassembly sections; `disasm` refreshes |
 | `modules [modules\|sources]` | Modules / loaded sources list |
-| `sessions` / `frame [next\|prev]` / `console-win` | Sessions section / select frame / output window |
+| `sessions` / `frame [next\|prev]` | Sessions section (shown with multiple sessions) / select frame |
 | `capabilities` / `exception-info` / `goto <line>` / `completions [prefix]` | Adapter capability and info queries |
 | `launch` / `launch-last` / `config` / `compound` / `discover` | Pick configuration / relaunch last / edit / compounds / discover launch.json |
 | `help` | Help float |
@@ -180,7 +179,7 @@ require("dap-ui").setup({
 
 ```lua
 require("dap-ui").setup({
-  layout = "dapview",             -- "dapview" (default) | "panel" (legacy compact single window)
+  
   signs = {
     enabled = true,
     load_buffers = false,
@@ -199,7 +198,7 @@ require("dap-ui").setup({
     winbar = {
       show = true,
       default_section = "watches",
-      sections = { "watches", "scopes", "exceptions", "breakpoints", "threads", "disasm", "memory", "repl", "sessions", "console" }, -- add "modules" if wanted
+      sections = { "watches", "scopes", "exceptions", "breakpoints", "threads", "disasm", "memory", "repl", "sessions", "console", "streams", "log", "streams", "log" }, -- add "modules" if wanted
       controls = { enabled = true, position = "right", mode = "float" }, -- mode = "winbar" puts controls back in the winbar
       separators = { "", "  " },
     },

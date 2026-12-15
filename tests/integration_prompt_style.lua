@@ -23,7 +23,7 @@ vim.api.nvim_buf_set_lines(0, 0, -1, false, { "local a = 1", "local b = 2" })
 vim.api.nvim_win_set_cursor(0, { 2, 0 })
 
 -- default = inline
-ui.setup({ layout = "panel", panel = { auto_open = false } })
+ui.setup({ dapview = { auto_open = false } })
 commands.conditional_breakpoint()
 check(
 	vim.wait(1000, function()
@@ -36,7 +36,7 @@ check(st and st.anchor == "line" and st.win and not st.windows, "default style i
 prompt.cancel()
 
 -- boxes style = legacy multi-window popup
-ui.setup({ layout = "panel", panel = { auto_open = false }, prompt = { style = "boxes" } })
+ui.setup({ dapview = { auto_open = false }, prompt = { style = "boxes" } })
 commands.conditional_breakpoint()
 check(
 	vim.wait(1000, function()
@@ -50,7 +50,7 @@ check(st and vim.api.nvim_win_is_valid(st.windows[1].win), "boxes input window i
 prompt.cancel()
 
 -- string shorthand
-ui.setup({ layout = "panel", panel = { auto_open = false }, prompt = "boxes" })
+ui.setup({ dapview = { auto_open = false }, prompt = "boxes" })
 commands.function_breakpoint()
 check(
 	vim.wait(1000, function()
@@ -63,7 +63,7 @@ check(st and st.windows and #st.windows == 3, "prompt='boxes' uses boxes style")
 prompt.cancel()
 
 -- back to inline
-ui.setup({ layout = "panel", panel = { auto_open = false }, prompt = { style = "inline" } })
+ui.setup({ dapview = { auto_open = false }, prompt = { style = "inline" } })
 commands.function_breakpoint()
 check(
 	vim.wait(1000, function()

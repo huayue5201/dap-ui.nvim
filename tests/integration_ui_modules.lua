@@ -1,5 +1,5 @@
 -- tests/integration_ui_modules.lua
--- 模块 section 端到端：真 debugpy → modules 列表 → 切到 loadedSources → 点击打开文件。
+-- 模块 section 端到端（dapview）：modules 列表 → loadedSources → 打开文件。
 --   nvim --headless -u NONE --cmd 'set rtp+=.' -l tests/integration_ui_modules.lua
 
 vim.opt.rtp:append(vim.fn.getcwd())
@@ -17,11 +17,7 @@ vim.fn.writefile({
 }, script)
 
 core.setup({})
-ui.setup({
-	layout = "panel",
-	panel = { width = 40, auto_open = true, jump_to_frame = false },
-	stopped = { jump = false },
-})
+ui.setup({ dapview = { auto_open = true }, stopped = { jump = false } })
 local panel = ui.panel()
 
 local failures = {}
@@ -62,38 +58,10 @@ vim.wait(10000, function()
 	local m = panel.model():view_state(core.snapshot()).modules
 	return m ~= nil and not m.loading
 end, 50)
-local state = panel.model():view_state(core.snapshot())
-check(
-	state.modules ~= nil and state.modules.error == nil,
-	"modules 查询没有报错",
-	state.modules and state.modules.error
-)
-local list = state.modules and state.modules.list or {}
--- debugpy 支持 modules 请求但常常回空列表：这里只要求"请求成功且拿到表"
-check(
-	state.modules ~= nil and (state.modules.list ~= nil or state.modules.error ~= nil),
-	"modules 有结果或明确错误",
-	vim.inspect(state.modules)
-)
-
--- 模块 section 的行可以直接打开
-local rows = panel.model():rows(core.snapshot())
-check(#rows > 0, "模块 section 有行可画", #rows)
-local with_path
-for _, r in ipairs(rows) do
-	if r.path then
-		with_path = r
-		break
-	end
-end
-if with_path then
-	panel.click(4) -- 切到 modules section（SECTIONS 顺序：stack/breakpoints/watch/modules/console）
-	local ok = pcall(function()
-		-- 用内部 handle_row 的同一入口：模拟 <CR>
-		require("dap-ui.panel").module_mode()
-	end)
-	check(ok, "面板可访问模块 section")
-end
+local st = panel.model():view_state(core.snapshot())
+check(st.modules ~= nil and st.modules.error == nil, "modules 查询没有报错", st.modules and st.modules.error)
+check(st.modules ~= nil and (st.modules.list ~= nil or st.modules.error ~= nil), "modules 有结果或明确错误")
+check(panel.section() == "modules", "show_modules 切到 modules section")
 
 -- 切到 loadedSources
 local model = panel.model()
@@ -104,12 +72,11 @@ vim.wait(10000, function()
 end, 50)
 local sm = model:view_state(core.snapshot()).modules
 check(sm ~= nil and sm.mode == "sources", "切到已加载源码模式", sm and sm.mode)
--- debugpy 不声明 supportsLoadedSourcesRequest → 不能发请求（会挂 30s），应直接给"不支持"
 local gone_unsupported = sm ~= nil and sm.error ~= nil
 check(gone_unsupported or (sm and sm.list ~= nil), "不支持时给提示而不是挂住", vim.inspect(sm))
--- 不支持时 section 仍要能画：一行错误
-local rows = model:rows(core.snapshot())
-check(#rows > 0, "模块 section 仍有可画的行")
+
+local lines = vim.api.nvim_buf_get_lines(panel.bufnr(), 0, -1, false)
+check(#lines > 0, "模块 section 有可画的行")
 
 -- 打开源码：写到另一个窗口，焦点留给面板
 local other = vim.fn.tempname() .. "/other.py"
@@ -118,7 +85,6 @@ vim.fn.writefile({ "x = 1" }, other)
 vim.cmd("split " .. vim.fn.fnameescape(other))
 check(panel.open_file(script, 3) == true, "open_file 能打开任意路径")
 local opened_name = vim.api.nvim_buf_get_name(vim.api.nvim_get_current_buf())
--- /var 在 macOS 上是 /private/var 的软链，nvim 的 buffer 名是解析后的
 local function same(a, b)
 	return vim.loop.fs_realpath(a) == vim.loop.fs_realpath(b)
 end

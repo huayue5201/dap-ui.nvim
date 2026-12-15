@@ -4,7 +4,7 @@ local dv = require("dap-ui.dapview")
 
 local function reset_cfg()
 	local cfg = dv.cfg
-	cfg.winbar.sections = { "watches", "scopes", "exceptions", "breakpoints", "threads", "repl", "sessions", "console" }
+	cfg.winbar.sections = { "watches", "scopes", "exceptions", "breakpoints", "threads", "repl", "console" }
 	cfg.winbar.default_section = "watches"
 	cfg.winbar.show_keymap_hints = true
 	cfg.winbar.separators = nil
@@ -16,10 +16,10 @@ local function reset_cfg()
 end
 
 describe("dapview", function()
-	it("section_list 默认给八个 section，带 keymap", function()
+	it("section_list 默认给七个 section，带 keymap", function()
 		reset_cfg()
 		local list = dv.section_list()
-		assert_eq(8, #list)
+		assert_eq(7, #list)
 		assert_eq("watches", list[1].name)
 		assert_eq("W", list[1].keymap)
 		assert_eq("console", list[#list].name)

@@ -289,14 +289,14 @@ vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes("<C-c>", true, false, true)
 vim.api.nvim_feedkeys("C", "x", false)
 check(dv.section() == "console", "C 从 repl 切到 console")
 
--- 会话 section
-vim.api.nvim_feedkeys("K", "x", false)
-check(dv.section() == "sessions", "按 K 切到 sessions")
-check(text():find("debugpy", 1, true) ~= nil or text():find("stopped", 1, true) ~= nil, "sessions 显示会话信息")
-
--- ]v / [v 循环切换 section
+-- 单会话时 sessions section 自动隐藏；]v / [v 循环切换 section 跳过隐藏项
+local names = {}
+for _, item in ipairs(dv.section_list()) do
+	names[#names + 1] = item.name
+end
+check(vim.tbl_contains(names, "sessions") == false, "单会话时隐藏 sessions section")
 vim.api.nvim_feedkeys("]v", "x", false)
-check(dv.section() == "console", "]v 从 sessions 切到 console")
+check(dv.section() == "watches", "]v 从 console 循环回 watches")
 
 -- q 关闭
 vim.api.nvim_feedkeys("q", "x", false)

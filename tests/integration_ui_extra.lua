@@ -1,5 +1,5 @@
 -- tests/integration_ui_extra.lua
--- 新增 UI 能力的端到端：断点按文件分组、会话 section、输出独立窗口。
+-- 断点按文件分组、console section 渲染、旧独立输出/日志窗口已并入 dapview section。
 --   nvim --headless -u NONE --cmd 'set rtp+=.' -l tests/integration_ui_extra.lua
 
 vim.opt.rtp:append(vim.fn.getcwd())
@@ -17,11 +17,7 @@ vim.fn.writefile({
 }, script)
 
 core.setup({})
-ui.setup({
-	layout = "panel",
-	panel = { width = 40, auto_open = true, jump_to_frame = false },
-	stopped = { jump = false },
-})
+ui.setup({ dapview = { auto_open = true }, stopped = { jump = false } })
 local panel = ui.panel()
 
 local failures = {}
@@ -70,50 +66,33 @@ local function find_line(pat)
 end
 
 vim.wait(3000, function()
-	return find_line("MainThread") ~= nil
+	return panel.is_open() and find_line("MainThread") ~= nil
 end, 20)
+check(panel.is_open(), "面板自动打开")
 
 -- 断点 section：文件头 + 断点行
-local function switch_section(name)
-	local idx
-	for i, n in ipairs({ "stack", "breakpoints", "watch", "sessions", "modules", "console" }) do
-		if n == name then
-			idx = i
-		end
-	end
-	panel.click(idx)
-	vim.wait(500, function()
-		return false
-	end, 20)
-end
-
-switch_section("breakpoints")
+panel.show("breakpoints")
 vim.wait(2000, function()
-	return find_line("(") ~= nil
+	return find_line(":2") ~= nil
 end, 20)
 local bp_text = table.concat(lines(), "\n")
-check(bp_text:find("(1)", 1, true) ~= nil, "断点按文件分组，头行带数量", bp_text)
-check(bp_text:find(":2", 1, true) ~= nil, "断点行带行号", bp_text)
+check(bp_text:find(":2", 1, true) ~= nil, "断点行带路径与行号", bp_text)
+check(
+	bp_text:find("●", 1, true) ~= nil or bp_text:find("○", 1, true) ~= nil or bp_text:find("◐", 1, true) ~= nil,
+	"断点行带状态图标",
+	bp_text
+)
 
--- 会话 section：活跃会话带 ●
-switch_section("sessions")
-vim.wait(2000, function()
-	return find_line("●") ~= nil
-end, 20)
-local sess_text = table.concat(lines(), "\n")
-check(sess_text:find("●", 1, true) ~= nil, "会话 section 标出活跃会话", sess_text)
-check(sess_text:find("stopped", 1, true) ~= nil, "会话行带 phase", sess_text)
+-- 异常断点不在 breakpoints section 重复出现
+core.apply({ type = "breakpoint.add", kind = "exception", payload = { filter = "uncaught" } })
+panel.show("breakpoints")
+vim.wait(500, function()
+	return true
+end, 10)
+check(table.concat(lines(), "\n"):find("uncaught", 1, true) == nil, "breakpoints section 不重复显示异常断点")
 
--- 输出独立窗口
-local win = ui.console_window({ size = 6 })
-check(win ~= nil and vim.api.nvim_win_is_valid(win), "输出窗口打开了")
-if win then
-	local buf = vim.api.nvim_win_get_buf(win)
-	check(vim.bo[buf].buftype == "nofile", "输出窗口是 scratch buffer")
-	check(vim.api.nvim_buf_get_name(buf):find("dap-ui://console", 1, true) ~= nil, "buffer 名字可辨认")
-	ui.close_console_window()
-	check(not vim.api.nvim_win_is_valid(win), "再调一次关掉")
-end
+-- 旧独立窗口 API 已移除
+check(ui.console_window == nil and ui.log_window == nil and ui.repl_buffer == nil, "旧独立窗口 API 已移除")
 
 core.apply({ type = "session.stop", reason = "terminate" })
 

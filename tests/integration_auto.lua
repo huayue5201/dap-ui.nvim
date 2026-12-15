@@ -120,7 +120,7 @@ vim.fn.writefile({
 }, adapter)
 
 core.setup({ workspace_folder = dir })
-ui.setup({ panel = { auto_open = false, jump_to_frame = false }, stopped = { jump = false } })
+ui.setup({ dapview = { auto_open = false }, stopped = { jump = false } })
 core.register_adapter({ type = "fake-auto", command = "python3", args = { adapter }, default_request = "launch" })
 
 -- 1) launch.json 自动发现

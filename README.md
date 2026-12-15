@@ -53,9 +53,8 @@ dap.configurations.python = {
 }
 
 require("dap-ui").setup({
-  layout = "dapview",
   dapview = {
-    winbar = { sections = { "watches", "scopes", "exceptions", "breakpoints", "threads", "disasm", "memory", "repl", "sessions", "console" } },
+    winbar = { sections = { "watches", "scopes", "exceptions", "breakpoints", "threads", "disasm", "memory", "repl", "sessions", "console", "streams", "log", "streams", "log" } },
     windows = { position = "below", size = 0.25 },
   },
 })
@@ -118,11 +117,11 @@ require("dap-ui.keymaps").apply({
 | `watch <expr>` | 添加监视表达式 |
 | `eval [expr]` | 在当前帧求值并输出到 console |
 | `hover` | 在光标处求值并弹出浮窗（等同 `K`） |
-| `repl [expr]` / `repl-buf` | 面板 REPL section / 独立 REPL buffer |
-| `log` / `log-level [level]` | 线日志窗口 / 设置日志级别（error/warn/info/debug） |
+| `repl [expr]` | 面板 REPL section 求值 |
+| `log` / `log-level [level]` | 线日志 section（开启日志后出现）/ 设置日志级别（error/warn/info/debug） |
 | `memory [addr|expr]` / `disasm` | 内存 / 反汇编 section；`disasm` 触发刷新 |
 | `modules [modules|sources]` | 模块 / 已加载源码列表 |
-| `sessions` / `frame [next|prev]` / `console-win` | 会话 section / 切栈帧 / 输出独立窗口 |
+| `sessions` / `frame [next\|prev]` | 会话 section（多会话时出现）/ 切栈帧 |
 | `capabilities` / `exception-info` / `goto <line>` / `completions [prefix]` | 查询适配器能力与信息 |
 | `launch` / `launch-last` / `config` / `compound` / `discover` | 启动配置选择 / 重复上次 / 编辑 / 复合配置 / 发现 launch.json |
 | `help` | 帮助浮窗 |
@@ -180,7 +179,7 @@ require("dap-ui").setup({
 
 ```lua
 require("dap-ui").setup({
-  layout = "dapview",             -- "dapview"（默认）| "panel"（旧版紧凑单窗口）
+  
   signs = {
     enabled = true,
     load_buffers = false,
@@ -199,7 +198,7 @@ require("dap-ui").setup({
     winbar = {
       show = true,
       default_section = "watches",
-      sections = { "watches", "scopes", "exceptions", "breakpoints", "threads", "disasm", "memory", "repl", "sessions", "console" }, -- 可加 "modules"
+      sections = { "watches", "scopes", "exceptions", "breakpoints", "threads", "disasm", "memory", "repl", "sessions", "console", "streams", "log", "streams", "log" }, -- 可加 "modules"
       controls = { enabled = true, position = "right", mode = "float" }, -- mode = "winbar" 可放回 winbar
       separators = { "", "  " },
     },

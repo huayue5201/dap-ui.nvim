@@ -43,7 +43,7 @@ local cfg = {
 	-- UI 美化高亮总开关：true 启用内置配色（断点状态、停住行、图标、标签、hover 类型色等）；
 	-- false 时不定义这些装饰性高亮，UI 退回 Neovim 默认配色（仍保留功能与配置显式覆盖）。
 	ui_highlight = true,
-	-- 排布：dapview（默认，复刻 nvim-dap-view 的单窗口 + winbar 标签页）| panel（旧版紧凑单窗口）
+	-- 排布只有 dapview（单窗口 + winbar 标签页）；保留字段仅用于兼容旧配置读取
 	layout = "dapview",
 	-- 表单样式：inline（默认，行下单浮窗多字段行）| boxes（旧版每字段一个输入框）
 	prompt = { style = "inline" },
@@ -74,15 +74,6 @@ end
 --- 面板访问（不存在时返回 nil）。
 function M.panel()
 	return panel
-end
-
---- 输出独立窗口（宽屏下栈和输出并排）。再调一次关掉。
-function M.console_window(opts)
-	return panel and panel.open_console_window(opts)
-end
-
-function M.close_console_window()
-	return panel and panel.close_console_window()
 end
 
 --- 面板上的"执行/查询"入口（都走 core.query，结果落到输出 section）。
@@ -125,15 +116,6 @@ end
 
 function M.close_stream(name)
 	return M.streams.close(name)
-end
-
---- 线日志窗口 / 持久 REPL 缓冲区。
-function M.log_window(opts)
-	return require("dap-ui.logview").toggle(opts)
-end
-
-function M.repl_buffer(opts)
-	return require("dap-ui.repl").toggle(opts)
 end
 
 function M.launch_last()
@@ -552,10 +534,8 @@ function M.setup(opts)
 			end
 		end
 	end
-	if opts.layout ~= nil then
-		cfg.layout = opts.layout
-	elseif type(opts.dapview) == "table" and opts.dapview.layout ~= nil then
-		cfg.layout = opts.dapview.layout
+	if opts.layout ~= nil and opts.layout ~= "dapview" then
+		vim.notify("dap-ui: layout '" .. tostring(opts.layout) .. "' was removed; using dapview", vim.log.levels.WARN)
 	end
 	if type(opts.dapview) == "table" then
 		cfg.dapview = opts.dapview
@@ -612,23 +592,10 @@ function M.setup(opts)
 	})
 
 	if opts.panel ~= false then
-		local popts = {}
-		for k, v in pairs(type(opts.panel) == "table" and opts.panel or {}) do
-			popts[k] = v
-		end
-		popts.layout = cfg.layout
-		local panel_mod = require("dap-ui.panel")
-		if cfg.layout == "dapview" then
-			local dopts = type(opts.dapview) == "table" and opts.dapview or {}
-			dopts.layout = cfg.layout
-			dopts.ui_highlight = cfg.ui_highlight
-			panel = require("dap-ui.dapview").setup(dopts, cfg.core or core)
-			panel_mod._delegate = panel
-		else
-			cfg.layout = "panel"
-			panel_mod._delegate = nil
-			panel = panel_mod.setup(popts, cfg.core or core)
-		end
+		local dopts = type(opts.dapview) == "table" and opts.dapview or {}
+		dopts.layout = cfg.layout
+		dopts.ui_highlight = cfg.ui_highlight
+		panel = require("dap-ui.dapview").setup(dopts, cfg.core or core)
 	end
 
 	-- 反汇编 / 内存 section（默认注册，可用 views = false 关掉）

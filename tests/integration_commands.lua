@@ -17,7 +17,7 @@ vim.fn.writefile({
 
 core.setup({})
 ui.setup({
-	panel = { auto_open = true, jump_to_frame = false },
+	dapview = { auto_open = true },
 	stopped = { jump = false },
 })
 ui.commands()

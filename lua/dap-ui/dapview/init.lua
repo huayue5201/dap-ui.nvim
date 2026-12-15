@@ -65,6 +65,38 @@ local function custom_visible(name)
 	return ok and res ~= false
 end
 
+local state
+
+--- 内置 section 的可见性：sessions 仅多会话显示，log/streams 有内容才显示。
+local function builtin_visible(name, s)
+	if name == "sessions" then
+		local list = (s and s.sessions) or {}
+		return #list > 1
+	end
+	if name == "log" then
+		local core = state.core
+		local ok, log = pcall(function()
+			return core.log()
+		end)
+		if not ok or type(log) ~= "table" then
+			return false
+		end
+		local eok, on = pcall(function()
+			return log.enabled()
+		end)
+		return eok and on == true
+	end
+	if name == "streams" then
+		local ok, streams = pcall(require, "dap-ui.stream")
+		return ok and streams.list and #streams.list() > 0
+	end
+	return true
+end
+
+local function section_visible(name, s)
+	return custom_visible(name) and builtin_visible(name, s or snap())
+end
+
 local DEFAULT_ICONS = {
 	breakpoint = "●",
 	pending = "",
@@ -95,6 +127,8 @@ local DEFAULT_ICONS = {
 	disasm = "󰍛",
 	memory = "󰙅",
 	modules = "󰆧",
+	streams = "󰖟",
+	log = "󰌱",
 }
 
 local DEFAULT_SECTIONS = {
@@ -109,6 +143,8 @@ local DEFAULT_SECTIONS = {
 	disasm = { label = "Disassembly", keymap = "D" },
 	memory = { label = "Memory", keymap = "M" },
 	modules = { label = "Modules", keymap = "U" },
+	streams = { label = "Streams", keymap = "Y" },
+	log = { label = "Log", keymap = "G" },
 }
 
 local DEFAULT_KEYMAPS = {
@@ -139,6 +175,8 @@ local DEFAULT_KEYMAPS = {
 	},
 	console = { clear = "c", copy_value = "y", filter = "/" },
 	modules = { toggle_mode = "s", open_module = { "<CR>", "<2-LeftMouse>" } },
+	streams = { open_stream = { "<CR>", "<2-LeftMouse>" }, close_stream = "d" },
+	log = { refresh = "r", clear = "c" },
 	base = {
 		next_view = { "]v", ">" },
 		prev_view = { "[v", "<" },
@@ -162,6 +200,8 @@ local cfg = {
 			"repl",
 			"sessions",
 			"console",
+			"streams",
+			"log",
 		},
 		default_section = "watches",
 		show_keymap_hints = true,
@@ -219,7 +259,7 @@ local function new_view(allowed_sections, default_section)
 end
 
 local views = {}
-local state = new_view(nil, nil)
+state = new_view(nil, nil)
 views[1] = state
 
 local function contains(list, value)
@@ -347,6 +387,8 @@ local ICON_HL = {
 	disasm = { link = "Number", fallbacks = { "Constant", "Operator" } },
 	memory = { link = "Constant", fallbacks = { "Number", "Type" } },
 	modules = { link = "Function", fallbacks = { "Type", "Keyword" } },
+	streams = { link = "Constant", fallbacks = { "Number", "String" } },
+	log = { link = "Comment", fallbacks = { "NonText", "MissingData" } },
 }
 
 local function icon_hl_key(name)
@@ -902,7 +944,14 @@ local function render_breakpoints()
 	local bfields = require("dap-ui.breakpoint_fields")
 	local bps = {}
 	for _, bp in ipairs(list) do
-		bps[#bps + 1] = bp
+		-- exception breakpoints have their own section; avoid listing them twice
+		if bp.kind ~= "exception" then
+			bps[#bps + 1] = bp
+		end
+	end
+	if #bps == 0 then
+		empty_view("No breakpoints")
+		return
 	end
 	local function pad(v)
 		local n = tonumber(v)
@@ -1247,6 +1296,51 @@ local function render_modules()
 	set_lines(state.buf, lines, hls)
 end
 
+local function render_streams()
+	state.rows = {}
+	local ok, streams_mod = pcall(require, "dap-ui.stream")
+	local names = ok and streams_mod.list() or {}
+	if #names == 0 then
+		empty_view("No streams")
+		return
+	end
+	local lines, hls = {}, {}
+	for i, name in ipairs(names) do
+		local is_open = ok and streams_mod.is_open(name)
+		local text = (is_open and "● " or "○ ") .. name
+		lines[i] = text
+		hls[i] = { i - 1, 0, #text, is_open and "DapViewFileName" or "DapViewMissingData" }
+		state.rows[i] = { kind = "stream", name = name }
+	end
+	set_lines(state.buf, lines, hls)
+end
+
+local function render_log()
+	state.rows = {}
+	local core = state.core
+	local lines = {}
+	local ok, log = pcall(function()
+		return core.log()
+	end)
+	if ok and type(log) == "table" and type(log.tail) == "function" then
+		local tok, out = pcall(log.tail, 500)
+		if tok and type(out) == "table" then
+			lines = out
+		end
+	end
+	if #lines == 0 then
+		empty_view("(no log entries yet)")
+		return
+	end
+	local hls = {}
+	for i, line in ipairs(lines) do
+		lines[i] = tostring(line)
+		hls[i] = { i - 1, 0, #lines[i], "DapViewMissingData" }
+		state.rows[i] = { kind = "log", text = lines[i] }
+	end
+	set_lines(state.buf, lines, hls)
+end
+
 local renderers = {
 	watches = render_watches,
 	breakpoints = render_breakpoints,
@@ -1256,11 +1350,15 @@ local renderers = {
 	sessions = render_sessions,
 	console = render_console,
 	modules = render_modules,
+	streams = render_streams,
+	log = render_log,
 }
 
 local refresh_winbar_current
 
 --- 根据当前 section 刷新内容（当前激活的 view）。
+local section_list
+
 local function render_current()
 	if not state.open then
 		return
@@ -1277,7 +1375,7 @@ local function render_current()
 			vim.api.nvim_win_set_buf(state.win, state.buf)
 		end
 		local key = state.section or cfg.winbar.default_section
-		if custom_def(key) and not custom_visible(key) then
+		if not section_visible(key) then
 			local fallback
 			for _, item in ipairs(section_list()) do
 				fallback = item.name
@@ -1342,12 +1440,13 @@ local function section_config(name)
 	return nil
 end
 
-local function section_list()
+function section_list()
 	local list = {}
 	local allowed = state and state.allowed_sections
+	local cur = snap()
 	for _, name in ipairs(cfg.winbar.sections or {}) do
 		local s = section_config(name)
-		if s and custom_visible(name) and (not allowed or contains(allowed, name)) then
+		if s and section_visible(name, cur) and (not allowed or contains(allowed, name)) then
 			local icon = cfg.icons[name] or ""
 			list[#list + 1] = { name = name, label = s.label or name, icon = icon, keymap = s.keymap }
 		end
@@ -1364,7 +1463,7 @@ local function section_list()
 			end
 			if not exists then
 				local s = section_config(name)
-				if s and custom_visible(name) then
+				if s and section_visible(name, cur) then
 					local icon = cfg.icons[name] or ""
 					list[#list + 1] = { name = name, label = s.label or name, icon = icon, keymap = s.keymap }
 				end
@@ -2232,6 +2331,50 @@ local function attach_section_keys(buf)
 				end
 			end, "dap-view: open module source")
 		end
+	elseif state.section == "streams" then
+		local sk = cfg.keymaps.streams or {}
+		if sk.open_stream then
+			map(buf, "n", sk.open_stream, function()
+				local row = current_row()
+				if not row or row.kind ~= "stream" then
+					return
+				end
+				local ok, streams = pcall(require, "dap-ui.stream")
+				if ok then
+					streams.open(row.name, { title = row.name })
+				end
+			end, "dap-view: open stream")
+		end
+		if sk.close_stream then
+			map(buf, "n", sk.close_stream, function()
+				local row = current_row()
+				if row and row.kind == "stream" then
+					local ok, streams = pcall(require, "dap-ui.stream")
+					if ok then
+						streams.close(row.name)
+						M.render()
+					end
+				end
+			end, "dap-view: close stream")
+		end
+	elseif state.section == "log" then
+		local lk = cfg.keymaps.log or {}
+		if lk.refresh then
+			map(buf, "n", lk.refresh, function()
+				M.render()
+			end, "dap-view: refresh log")
+		end
+		if lk.clear then
+			map(buf, "n", lk.clear, function()
+				local ok, log = pcall(function()
+					return state.core.log()
+				end)
+				if ok and type(log) == "table" and type(log.clear) == "function" then
+					pcall(log.clear)
+				end
+				M.render()
+			end, "dap-view: clear log")
+		end
 	else
 		local def = custom_def(state.section)
 		if def then
@@ -2555,9 +2698,6 @@ end
 
 local function close_aux_windows()
 	pcall(function()
-		require("dap-ui.logview").close()
-	end)
-	pcall(function()
 		require("dap-ui.stream").close_all()
 	end)
 	pcall(function()
@@ -2832,22 +2972,6 @@ function M.show_console()
 	M.switch_section("console")
 end
 
-function M.open_console_window()
-	M.switch_section("console")
-	M.focus("console")
-	local v = resolve_section_view("console")
-	return v and v.win or M.winid()
-end
-
-function M.close_console_window()
-	if #open_views() > 1 then
-		return
-	end
-	if state.section == "console" then
-		M.close()
-	end
-end
-
 function M.refresh()
 	M.render()
 end
@@ -3112,6 +3236,36 @@ local function deep_merge(dst, src)
 end
 
 --- 初始化：cfg 与 dap-ui/init.lua 的配置结构对齐，额外支持 `dapview` 子表。
+function M.register_section(def)
+	if type(def) ~= "table" or type(def.name) ~= "string" then
+		return nil
+	end
+	local reg = sections_registry()
+	if not reg then
+		return nil
+	end
+	local item = reg.register(def)
+	local sections = cfg.winbar.sections or {}
+	if not contains(sections, def.name) then
+		sections[#sections + 1] = def.name
+		cfg.winbar.sections = sections
+	end
+	return item
+end
+
+function M.module_mode(mode)
+	if not state.model then
+		return nil
+	end
+	if mode ~= nil then
+		state.model.modules_mode = mode
+		state.model:load_modules()
+		M.render()
+		return mode
+	end
+	return state.model.modules_mode
+end
+
 function M.setup(opts, core)
 	opts = opts or {}
 	shared.had_stop = false

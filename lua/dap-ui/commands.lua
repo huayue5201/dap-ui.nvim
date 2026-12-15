@@ -564,6 +564,8 @@ local KNOWN_SECTIONS = {
 	sessions = true,
 	console = true,
 	modules = true,
+	streams = true,
+	log = true,
 }
 
 local function open_section(name)
@@ -692,9 +694,6 @@ function M.dispatch(fargs, raw)
 		config = function()
 			require("dap-ui.launch").pick_and_edit({ run = false })
 		end,
-		["console-win"] = function()
-			u.console_window({ position = a[2], size = tonumber(a[3]) })
-		end,
 		["exception-info"] = function()
 			u.exception_info()
 		end,
@@ -710,11 +709,8 @@ function M.dispatch(fargs, raw)
 		repl = function()
 			require("dap-ui.panel").prompt_repl()
 		end,
-		["repl-buf"] = function()
-			u.repl_buffer()
-		end,
 		log = function()
-			u.log_window()
+			open_section("log")
 		end,
 		["log-level"] = function()
 			M.set_log_level(rest)
@@ -873,7 +869,6 @@ local COMPLETIONS = {
 	"config",
 	"compound",
 	"repl",
-	"repl-buf",
 	"log",
 	"log-level",
 	"watch",
@@ -888,7 +883,6 @@ local COMPLETIONS = {
 	"exception-info",
 	"goto",
 	"completions",
-	"console-win",
 	"frame",
 	"toggle-breakpoint",
 	"breakpoint",

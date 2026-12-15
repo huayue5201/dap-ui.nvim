@@ -20,9 +20,8 @@ dap-core's snapshot and translates Neovim events into dap-core intents. It is
 a pure projection: it holds no breakpoint, frame or session authority.
 
 Layouts:
-  `layout = "dapview"` (default)  single window + winbar tabs, floating
+  single window + winbar tabs, floating
                                  control toolbar, custom sections
-  `layout = "panel"`             legacy compact single-window layout
 
 The UI never maps `<leader>d*` globally by default. Plugin-buffer keys are
 local to its windows; global bindings are shown in README and can be added
@@ -34,12 +33,12 @@ with `keymaps.apply`.
 >
   require("dap-core").setup({})         -- your adapters + configurations
   require("dap-ui").setup({
-    layout = "dapview",
     dapview = {
       windows = { size = 0.25, position = "below" },
       winbar = { sections = {
         "watches", "scopes", "exceptions", "breakpoints", "threads",
         "modules", "disasm", "memory", "repl", "sessions", "console",
+        "streams", "log",
       } },
     },
     inline = { enabled = true },
@@ -73,10 +72,10 @@ All actions are subcommands of `:DapCoreUI` (with completion):
     step-back | reverse-continue | run-to-cursor
     goto-line | goto | focus-next | focus-prev
   Inspection
-    eval | hover | add-watch | refresh-watches | repl | repl-buf
+    eval | hover | add-watch | refresh-watches | repl
     disasm | memory [addr] | modules [modules|sources]
     sessions | exceptions | goto | completions | exception-info
-    capabilities | status | log-level | log | console-win
+    capabilities | status | log-level | log
   UI
     open [section] | close | toggle | refresh | panel
     help | discover
@@ -113,7 +112,6 @@ rhs strings, action names, functions, `filetypes` and `cond(F)` conditions.
 Form style: prompt = { style = "inline" } (default, single line-anchored float)
 or prompt = { style = "boxes" } (legacy multi-float form).
 
-  layout          "dapview" | "panel"
   dapview         { windows, winbar, icons, highlights, keymaps, auto_open,
                     auto_close }
 
@@ -129,7 +127,6 @@ or prompt = { style = "boxes" } (legacy multi-float form).
                     colors, line/stopped backgrounds, hover type colors,
                     dapview tab/icon/control colors); explicit `highlights`
                     overrides still apply.
-  panel           { width, height, auto_open, jump_to_frame }
 
 Example `signs` customization:
 >
@@ -166,7 +163,7 @@ Methods: `setup`, `enable`, `disable`, `toggle`, `refresh`, `status`,
 6. EXTENSION POINTS                                   *dap-ui-extensions*
 
 `require("dap-ui").register_section(def)` adds a section to dapview (and
-panel). `def` fields: `name`, `title`, `group` (for panel), `rows(st, snap)`
+panel). `def` fields: `name`, `title`, `group`, `rows(st, snap)`
 (pure), `on_select(row, ctx)`, `keys = { lhs = function(row, ctx) end }`,
 optional `visible(st, snap)`. `ctx = { core, model, panel, section }`.
 

@@ -17,7 +17,7 @@ local function check(ok, what, detail)
 end
 
 core.setup({})
-ui.setup({ layout = "dapview", panel = { auto_open = false } })
+ui.setup({ dapview = { auto_open = false } })
 panel.open()
 check(
 	vim.wait(1000, function()

@@ -20,7 +20,7 @@ local function check(ok, what, detail)
 end
 
 core.setup({})
-ui.setup({ layout = "panel", panel = { auto_open = false } })
+ui.setup({ dapview = { auto_open = false } })
 vim.cmd("edit " .. vim.fn.fnameescape(vim.fn.tempname() .. ".lua"))
 vim.api.nvim_buf_set_lines(0, 0, -1, false, { "local a = 1", "local b = 2" })
 local path = vim.api.nvim_buf_get_name(0)
@@ -93,13 +93,13 @@ if core.apply({ type = "breakpoint.toggle_at", anchor = { path = path, line = 1 
 	vim.wait(500, function()
 		return panel.winid() ~= nil
 	end, 10)
-	-- 切到断点 section（winbar 的默认是 stack）
+	-- 切到断点 section
 	vim.api.nvim_set_current_win(panel.winid())
-	vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes("<Tab>", true, false, true), "x", false)
+	panel.show("breakpoints")
 	vim.wait(300, function()
-		return panel.model().section == "breakpoints"
+		return panel.section() == "breakpoints"
 	end, 10)
-	check(panel.model().section == "breakpoints", "Tab 切到断点 section")
+	check(panel.section() == "breakpoints", "切到断点 section")
 	-- 断点 section 现在是"文件头 + 断点行"，光标要落在断点行上
 	local bpidx
 	for i, l in ipairs(vim.api.nvim_buf_get_lines(panel.bufnr(), 0, -1, false)) do
@@ -120,12 +120,12 @@ if core.apply({ type = "breakpoint.toggle_at", anchor = { path = path, line = 1 
 	if prompt.is_open() then
 		prompt.cancel()
 	end
-	vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes("x", true, false, true), "x", false)
+	vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes("d", true, false, true), "x", false)
 	check(
 		vim.wait(500, function()
 			return #core.snapshot().breakpoints.list == before - 1
 		end, 10),
-		"x 删掉了断点",
+		"d 删掉了断点",
 		#core.snapshot().breakpoints.list
 	)
 	panel.close()

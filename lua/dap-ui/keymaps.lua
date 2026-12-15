@@ -119,10 +119,10 @@ M.actions = {
 		return require("dap-ui.launch").launch_last()
 	end,
 	toggle_log = function()
-		require("dap-ui.logview").toggle()
+		require("dap-ui.dapview").switch_section("log")
 	end,
 	toggle_repl_buffer = function()
-		require("dap-ui.repl").toggle()
+		require("dap-ui.dapview").switch_section("repl")
 	end,
 	help = function()
 		require("dap-ui.commands").help()
@@ -214,8 +214,8 @@ M.defaults = {
 	["<localleader>dL"] = { action = "launch_last", desc = "dap: launch last configuration" },
 	["<localleader>dg"] = { action = "goto_current_line", desc = "dap: move execution pointer to current line" },
 	["<localleader>dt"] = { action = "step_into_target", desc = "dap: step into target" },
-	["<localleader>dl"] = { action = "toggle_log", desc = "dap: wire log window" },
-	["<localleader>dr"] = { action = "toggle_repl_buffer", desc = "dap: REPL buffer" },
+	["<localleader>dl"] = { action = "toggle_log", desc = "dap: wire log" },
+	["<localleader>dr"] = { action = "toggle_repl_buffer", desc = "dap: REPL" },
 }
 
 -- 条件键位状态：带 filetypes / cond 的映射只在匹配的 buffer 上挂 buffer-local 键位。

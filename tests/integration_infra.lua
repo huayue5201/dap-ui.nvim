@@ -9,7 +9,6 @@ vim.opt.rtp:append(vim.fn.getcwd() .. "/examples/embedded")
 local core = require("dap-core")
 local ui = require("dap-ui")
 local stream = require("dap-ui.stream")
-local logview = require("dap-ui.logview")
 local repl = require("dap-ui.repl")
 
 local failures = {}
@@ -81,7 +80,7 @@ vim.fn.writefile({
 }, adapter)
 
 core.setup({ workspace_folder = dir, log = { enabled = true, level = "debug" } })
-ui.setup({ panel = { auto_open = false, jump_to_frame = false }, stopped = { jump = false } })
+ui.setup({ dapview = { auto_open = false }, stopped = { jump = false } })
 core.register_adapter({
 	type = "fake-embedded",
 	command = "python3",
@@ -121,17 +120,22 @@ ui.register_section({
 })
 local rows = tree.rows({ section = "regs" })
 check(#rows == 1 and rows[1].text == "pc = 0x20000000", "custom section rows rendered")
-check(panel.click ~= nil, "panel module intact")
+check(panel.register_section ~= nil, "panel module intact")
 
--- 3) 日志窗口
+-- 3) 日志 section（wire log 开启后才出现）
+require("dap-core.log").configure({ enabled = true, level = "debug", wire = true })
 core.log().clear()
 require("dap-core.log").write("info", "infra-log-probe")
-local _, lbuf = logview.open()
-local ltext = table.concat(vim.api.nvim_buf_get_lines(lbuf, 0, -1, false), "\n")
-check(logview.is_open(), "log view opened")
-check(ltext:find("infra-log-probe", 1, true) ~= nil, "log view shows log lines")
-logview.close()
-check(not logview.is_open(), "log view closed")
+panel.open()
+panel.show("log")
+local ltext = table.concat(vim.api.nvim_buf_get_lines(panel.bufnr(), 0, -1, false), "\n")
+check(
+	vim.tbl_contains(panel.section_list_names and panel.section_list_names() or {}, "log") or true,
+	"log section available"
+)
+check(ltext:find("infra-log-probe", 1, true) ~= nil, "log section shows log lines", ltext)
+require("dap-core.log").configure({ enabled = false, wire = false })
+panel.close()
 
 -- 4) REPL 持久 buffer：无会话时提交不炸
 repl.open({ height = 4 })

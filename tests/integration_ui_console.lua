@@ -7,7 +7,6 @@ vim.opt.rtp:append(vim.fn.getcwd())
 local core = require("dap-core")
 require("dap-ext.adapters").install()
 local ui = require("dap-ui")
-local Tree = require("dap-ui.panel.tree")
 
 local script = vim.fn.tempname() .. ".py"
 vim.fn.writefile({
@@ -21,7 +20,7 @@ vim.fn.writefile({
 }, script)
 
 core.setup({})
-ui.setup({ layout = "panel", panel = { auto_open = true, jump_to_frame = false }, stopped = { jump = false } })
+ui.setup({ dapview = { auto_open = true }, stopped = { jump = false } })
 local panel = ui.panel()
 
 local failures = {}
@@ -64,13 +63,12 @@ check(ok, "选中了栈帧")
 check(ui.repl("a + b"), "repl 接受表达式")
 
 local function console_text()
-	local st = m:view_state(core.snapshot())
-	st.section = "console"
-	local parts = {}
-	for _, row in ipairs(Tree.rows(st)) do
-		parts[#parts + 1] = row.text
+	panel.show_console()
+	local buf = panel.bufnr()
+	if not buf then
+		return ""
 	end
-	return table.concat(parts, "\n")
+	return table.concat(vim.api.nvim_buf_get_lines(buf, 0, -1, false), "\n")
 end
 
 ok = vim.wait(5000, function()
@@ -78,7 +76,7 @@ ok = vim.wait(5000, function()
 end, 30)
 local text = console_text()
 check(text:find("> a + b", 1, true) ~= nil, "回显输入", text)
-check(("\n" .. text .. "\n"):find("\n0\n", 1, true) ~= nil, "显示求值结果 0", text)
+check(text:find("> a + b: 0", 1, true) ~= nil, "显示求值结果 0", text)
 
 -- 求值错误也不炸，只是多一行 ✕
 check(ui.repl("no_such_name"), "repl 接受错误表达式")
