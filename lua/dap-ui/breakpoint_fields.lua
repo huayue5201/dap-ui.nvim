@@ -141,25 +141,104 @@ function M.describe(bp)
 	return tostring(kind or "breakpoint")
 end
 
+local function source_path(source)
+	if type(source) ~= "table" then
+		return nil
+	end
+	return source.path or source.name
+end
+
+--- 纯函数：路径比较（同字面量直接相等，否则展开成绝对路径再比）。
+function M.same_path(a, b)
+	if not a or not b then
+		return false
+	end
+	if a == b then
+		return true
+	end
+	local function norm(p)
+		if type(vim) == "table" and vim.fn and vim.fn.fnamemodify then
+			local ok, r = pcall(vim.fn.fnamemodify, p, ":p")
+			if ok then
+				return r
+			end
+		end
+		return p
+	end
+	return norm(a) == norm(b)
+end
+
+--- 本次栈顶帧是否与某位置相同（仅 stopped.reason == "breakpoint" 时用于反推）。
+local function make_frame_matcher(opts)
+	local top = opts.top_frame
+	local fpath, fline
+	if opts.stopped_reason == "breakpoint" and type(top) == "table" then
+		fpath = source_path(top.source)
+		fline = top.line
+	end
+	if not fpath or not fline then
+		return nil
+	end
+	return function(path, line)
+		return line == fline and M.same_path(path, fpath)
+	end
+end
+
+--- 纯函数：断点本次是否被命中。
+--- opts: { session_id?, stopped_reason?, top_frame? }
+--- 优先用 last_hit（来自 stopped 事件的 hitBreakpointIds）；有些 adapter（如 debugpy）
+--- 不发 hitBreakpointIds，此时 stopped.reason == "breakpoint" 用栈顶帧位置反推。
+function M.is_hit(bp, opts)
+	if not bp or bp.enabled == false then
+		return false
+	end
+	opts = opts or {}
+	local lh = bp.last_hit
+	if
+		type(lh) == "table"
+		and (lh.session_id == nil or opts.session_id == nil or lh.session_id == opts.session_id)
+	then
+		return true
+	end
+	local match = make_frame_matcher(opts)
+	local p = bp.payload or {}
+	if match and match(source_path(p.source), p.line) then
+		return true
+	end
+	for _, it in ipairs(bp.instances or {}) do
+		if it.last_hit == true then
+			return true
+		end
+		if type(lh) == "table" and lh.adapter_id ~= nil and lh.adapter_id == it.adapter_id then
+			return true
+		end
+		if match and match(source_path(it.source), it.line) then
+			return true
+		end
+	end
+	return false
+end
+
 --- 纯函数：断点在运行期解析出的位置/命中位置（函数断点同名多位置）。
 --- 返回 { path, line, message, verified, is_hit } 的列表；包含 last_hit 位置（若不重复）。
-function M.instances(bp)
+---@param opts table? 同 M.is_hit
+function M.instances(bp, opts)
 	-- 行断点的位置就是自身 source:line，再列一行解析位置只是噪声
 	if bp and (bp.kind == "source" or bp.kind == "column") then
 		return {}
 	end
+	opts = opts or {}
+	local match = make_frame_matcher(opts)
 	local out, seen = {}, {}
 	local lh = bp and bp.last_hit
 	for _, it in ipairs(bp and bp.instances or {}) do
-		local src = type(it.source) == "table" and it.source or {}
-		local path = src.path or src.name
+		local path = source_path(it.source)
 		local key = tostring(path or "") .. ":" .. tostring(it.line or "") .. ":" .. tostring(it.message or "")
 		if not seen[key] then
 			seen[key] = true
 			local is_hit = it.last_hit == true
-			if lh and lh.adapter_id ~= nil and lh.adapter_id == it.adapter_id then
-				is_hit = true
-			end
+				or (lh and lh.adapter_id ~= nil and lh.adapter_id == it.adapter_id)
+				or (match ~= nil and match(path, it.line))
 			out[#out + 1] = {
 				path = path,
 				line = it.line,
@@ -170,10 +249,10 @@ function M.instances(bp)
 			}
 		end
 	end
-	if type(lh) == "table" and lh.path and lh.line then
+	if type(lh) == "table" and lh.path and lh.line and bp.enabled ~= false then
 		local matched
 		for _, o in ipairs(out) do
-			if o.path == lh.path and o.line == lh.line then
+			if M.same_path(o.path, lh.path) and o.line == lh.line then
 				o.is_hit = true
 				matched = true
 			end

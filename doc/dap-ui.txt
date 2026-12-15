@@ -194,7 +194,7 @@ or persisted, and normal breakpoint signs take precedence on the same line.
 dapview groups: `DapViewTab`, `DapViewTabSelected`, `DapViewTabFill`,
 `DapViewTabSeparator`, `DapViewTabKey`, `DapViewTabKeySelected`,
 `DapViewFileName`, `DapViewLineNumber`, `DapViewThread`,
-`DapViewThreadStopped`, `DapViewFrameCurrent`, `DapViewWatch*`,
+`DapViewThreadStopped`, `DapViewFrameCurrent`, `DapViewBreakpointHit`, `DapViewWatch*`,
 `DapViewExceptionFilter*`, type groups `Boolean/String/Number/...`,
 `DapViewVirtualText`, `DapViewIcon<Name>` / `DapViewIcon<Name>Selected`.
 

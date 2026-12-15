@@ -17,14 +17,6 @@ local state = {
 
 local opts = { count = 24 }
 
-local function schedule(fn)
-	if vim.in_fast_event() then
-		vim.schedule(fn)
-	else
-		fn()
-	end
-end
-
 local function norm_addr(a)
 	if type(a) == "number" then
 		return string.format("0x%x", a)

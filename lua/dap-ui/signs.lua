@@ -193,7 +193,6 @@ end
 function M.apply(list)
 	M.clear()
 	local rows = render.breakpoint_rows(list)
-	local hl = {}
 	local by_id = {}
 	for _, bp in ipairs(list or {}) do
 		by_id[bp.id] = bp
@@ -246,7 +245,6 @@ function M.apply(list)
 						priority = tonumber(line_hl.priority) or 10,
 					})
 				end
-				hl[row.hl] = true
 				local ok_drift, drift = pcall(require, "dap-ui.drift")
 				if ok_drift then
 					drift.touch(bufnr)

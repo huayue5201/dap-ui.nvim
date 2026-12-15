@@ -189,6 +189,22 @@ check(dv.section() == "breakpoints", "按 B 切到 breakpoints")
 local bp_text = text()
 check(bp_text:find("%.py:2") ~= nil, "断点行是 path:line", bp_text)
 check(bp_text:find("return a + b", 1, true) ~= nil, "断点行带源码")
+do
+	local hit_rows = {}
+	for _, m in ipairs(vim.api.nvim_buf_get_extmarks(dv.bufnr(), ns, 0, -1, { details = true })) do
+		if m[4] and m[4].line_hl_group == "DapViewBreakpointHit" then
+			hit_rows[m[2] + 1] = true
+		end
+	end
+	local cur_idx
+	for i, l in ipairs(lines()) do
+		if l:find("%.py:2") then
+			cur_idx = i
+			break
+		end
+	end
+	check(cur_idx and hit_rows[cur_idx] == true, "当前命中断点行有背景高亮 extmark", bp_text)
+end
 -- 运行期解析位置实例（函数断点同名多位置）：在断点行下方显示只读子行；
 -- 行断点不应出现多余的解析位置子行
 do

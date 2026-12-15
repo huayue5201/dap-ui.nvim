@@ -11,7 +11,6 @@
 local unpack = unpack or table.unpack
 
 local core_mod = require("dap-core")
-local util = require("dap-ui.util")
 local Model = require("dap-ui.panel.model")
 local prompt = require("dap-ui.prompt")
 local repl = require("dap-ui.repl")
@@ -344,6 +343,7 @@ local HL_LINKS = {
 	ThreadStopped = { link = "Conditional", fallbacks = { "Special", "Type" } },
 	ThreadError = { link = "DiagnosticError", fallbacks = { "Error" } },
 	FrameCurrent = { link = "Visual", fallbacks = { "CursorLine", "DiagnosticVirtualTextWarn" } },
+	BreakpointHit = { link = "Visual", fallbacks = { "CursorLine", "DiagnosticVirtualTextWarn" } },
 	ExceptionFilterEnabled = { link = "DiagnosticOk", fallbacks = { "String", "Type" } },
 	ExceptionFilterDisabled = { link = "DiagnosticError", fallbacks = { "Comment", "Error" } },
 	Tab = { link = "TabLine", fallbacks = { "StatusLineNC" } },
@@ -469,7 +469,7 @@ local function hl_is_visible(name)
 end
 
 --- 为一个逻辑高亮挑一个当前 colorscheme 下真正有颜色的目标组（首选 link，其次 fallback 链）。
-local function pick_hl_target(name, spec)
+local function pick_hl_target(_, spec)
 	local candidates = { spec.link }
 	for _, fb in ipairs(spec.fallbacks or {}) do
 		candidates[#candidates + 1] = fb
@@ -623,7 +623,7 @@ end
 
 local function width_or_height(size, total, vertical)
 	if type(size) == "function" then
-		size = size(vertical and cfg.windows.position or cfg.windows.position)
+		size = size(vertical)
 	end
 	size = tonumber(size) or 0.25
 	if size > 1 then
@@ -901,7 +901,7 @@ local function render_exceptions()
 		end
 	end
 	local lines, hls = {}, {}
-	for i, f in ipairs(filters) do
+	for _, f in ipairs(filters) do
 		local name = f.filter
 		local on = enabled[name] ~= nil
 		local icon = on and cfg.icons.enabled or cfg.icons.disabled
@@ -941,6 +941,17 @@ local function render_breakpoints()
 		empty_view("No breakpoints")
 		return
 	end
+	local stopped = s.stopped
+	local session = current_session(s)
+	local top_frame
+	if stopped and state.model and state.model.selected_thread == stopped.thread_id then
+		top_frame = state.model.frames and state.model.frames[1] or nil
+	end
+	local hit_opts = {
+		session_id = session and session.id,
+		stopped_reason = stopped and stopped.reason,
+		top_frame = top_frame,
+	}
 	local bfields = require("dap-ui.breakpoint_fields")
 	local bps = {}
 	for _, bp in ipairs(list) do
@@ -1011,6 +1022,9 @@ local function render_breakpoints()
 		if (bp.hit_count or 0) > 0 then
 			meta[#meta + 1] = "×" .. tostring(bp.hit_count)
 		end
+		if bfields.is_hit(bp, hit_opts) then
+			add_extmark(idx, { line_hl_group = "DapViewBreakpointHit", hl_eol = true })
+		end
 		if #meta > 0 then
 			add_extmark(idx, {
 				virt_text = { { table.concat(meta, "  "), "DapViewVirtualText" } },
@@ -1019,7 +1033,7 @@ local function render_breakpoints()
 		end
 		state.rows[idx + 1] = { kind = "breakpoint", bp = bp, path = path, line = lnum }
 		-- 运行期解析出的位置/命中位置（函数断点同名多位置等）：只读子行
-		local instances = bfields.instances(bp)
+		local instances = bfields.instances(bp, hit_opts)
 		for _, inst in ipairs(instances) do
 			local cidx = #lines
 			local glyph = inst.is_hit and "  ▶ " or "  ↳ "
@@ -1029,7 +1043,7 @@ local function render_breakpoints()
 				cidx,
 				0,
 				#itext,
-				inst.is_hit and "DapViewFrameCurrent" or "DapViewVirtualText",
+				inst.is_hit and "DapViewBreakpointHit" or "DapViewVirtualText",
 			}
 			state.rows[cidx + 1] = {
 				kind = "breakpoint_instance",
@@ -1137,7 +1151,7 @@ local function render_sessions()
 	end
 	local active = sessions[1]
 	local lines, hls = {}, {}
-	for i, sess in ipairs(sessions) do
+	for _, sess in ipairs(sessions) do
 		local current = active and sess.id == active.id
 		local adapter = sess.adapter
 		local label
@@ -1570,7 +1584,7 @@ function M.winbar_string(current, status)
 				.. winbar_hl(tostring(s.keymap), key_short)
 				.. winbar_hl("]", label_short)
 		end
-		desc = clickable(body, "dap-ui.dapview", "_on_click", i)
+		local desc = clickable(body, "dap-ui.dapview", "_on_click", i)
 		local suffix = (sep and sep[2]) and winbar_hl(sep[2], hl_sep) or ""
 		parts[#parts + 1] = prefix .. desc .. suffix
 	end
@@ -1707,10 +1721,6 @@ local function current_row()
 	return state.rows[line]
 end
 
-local function at_line(idx)
-	return state.rows[idx + 1]
-end
-
 local function load_file_buf(path)
 	local bufnr = vim.fn.bufnr(path)
 	if bufnr == -1 then
@@ -1786,28 +1796,6 @@ local function jump_to_frame(row)
 		end
 	end
 	M.render()
-end
-
-local function eval_watch(expr)
-	if type(expr) ~= "string" or expr == "" then
-		return
-	end
-	local s = snap()
-	local frame_id = nil
-	for _, f in ipairs(state.model.frames or {}) do
-		if f.id == state.model.selected_frame then
-			frame_id = f.id
-		end
-	end
-	core_mod.query("evaluate", { expression = expr, frame_id = frame_id, context = "watch" }, function(err, body)
-		local lines = {}
-		if err then
-			lines[#lines + 1] = "✕ " .. tostring(err.message or err)
-		else
-			lines[#lines + 1] = tostring(body and body.result or "")
-		end
-		state.model:console_append(table.concat(lines, "\n"), err and "error" or "console")
-	end)
 end
 
 local function edit_watch(expression, opts)
@@ -2558,7 +2546,6 @@ local function split_cmd(pos, size, default_size)
 end
 
 local function open_single(opts)
-	local model, core = state.model, state.core
 	local buf = create_buffer()
 	local anchor = vim.api.nvim_get_current_win()
 	state.anchor = anchor

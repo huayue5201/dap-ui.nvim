@@ -123,4 +123,20 @@ describe("dap-ui.breakpoint_fields 所有断点类型可编辑", function()
 		base.kind = "column"
 		assert_eq(0, #bf.instances(base))
 	end)
+
+	it("is_hit：last_hit / 会话 / 禁用 / 栈顶帧反推", function()
+		local bp = {
+			kind = "source",
+			payload = { source = { path = "/a/b.c" }, line = 7 },
+			last_hit = { session_id = "s1", adapter_id = 1 },
+		}
+		assert_true(bf.is_hit(bp, { session_id = "s1" }))
+		assert_false(bf.is_hit(bp, { session_id = "s2" }))
+		assert_false(bf.is_hit({ kind = "source", enabled = false, last_hit = bp.last_hit }, { session_id = "s1" }))
+		local top = { source = { path = "/a/b.c" }, line = 7 }
+		local nohit = { kind = "source", payload = { source = { path = "/a/b.c" }, line = 7 } }
+		assert_true(bf.is_hit(nohit, { stopped_reason = "breakpoint", top_frame = top }))
+		assert_false(bf.is_hit(nohit, { stopped_reason = "step", top_frame = top }))
+		assert_false(bf.is_hit(nohit, { stopped_reason = "breakpoint", top_frame = { source = { path = "/a/b.c" }, line = 8 } }))
+	end)
 end)
