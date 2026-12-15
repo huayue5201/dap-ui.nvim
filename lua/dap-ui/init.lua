@@ -259,14 +259,6 @@ local function subscribe()
 			panel.on_event("session.error", payload)
 		end
 	end)
-	on("session.exited", function(payload)
-		local code = payload and payload.exit_code
-		if type(code) == "number" and code ~= 0 then
-			util.schedule(function()
-				vim.notify("dap: debuggee exited with code " .. tostring(code), vim.log.levels.WARN)
-			end)
-		end
-	end)
 	for _, ev in ipairs({
 		"session.continued",
 		"session.exited",
@@ -281,14 +273,15 @@ local function subscribe()
 				inline.clear()
 				hover.close()
 				M.refresh()
-				if ev == "session.exited" then
-					local code = payload and payload.exit_code
+				if ev == "session.exited" and payload and payload.stop_reason == nil then
+					-- 用户主动停止/重启（stop_reason 非 nil）时的退出码是 adapter 杀进程产生的，
+					-- 例如 SIGKILL 报 exit code 9，不需要提示；只有程序自己结束才通知一次。
+					local code = payload.exit_code
+					local text = "dap: debuggee exited"
+						.. (code ~= nil and (" (exit code " .. tostring(code) .. ")") or "")
+					local level = (type(code) == "number" and code ~= 0) and vim.log.levels.WARN or vim.log.levels.INFO
 					util.schedule(function()
-						vim.notify(
-							"dap: debuggee exited"
-								.. (code ~= nil and ("（exit code " .. tostring(code) .. "）") or ""),
-							vim.log.levels.INFO
-						)
+						vim.notify(text, level)
 					end)
 				end
 			elseif ev == "session.terminated" or ev == "session.closed" then
