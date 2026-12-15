@@ -51,6 +51,14 @@ check(
 	vim.inspect(hl("DapViewThread"))
 )
 
+
+-- 显式 link 指向"看不见"的组时退回回退组，不得让文字隐形
+dv.setup({ highlights = { WatchExpr = { link = "Identifier" }, FileName = { link = "qfFileName" } } })
+local we = vim.api.nvim_get_hl(0, { name = "DapViewWatchExpr", link = true }).link
+check(we ~= "Identifier", "隐形显式 link 被替换", tostring(we))
+local fn = vim.api.nvim_get_hl(0, { name = "DapViewFileName", link = true }).link
+check(fn ~= "qfFileName", "空组显式 link 被替换", tostring(fn))
+
 if #failures > 0 then
 	print(#failures .. " failure(s)")
 	for _, f in ipairs(failures) do

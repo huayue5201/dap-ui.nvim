@@ -234,11 +234,16 @@ local function hl_is_visible(name)
 	if not has_color then
 		return false
 	end
-	-- 前景与 Normal 完全相同、又没有任何其它属性（例如 colorscheme 把 Identifier 设成 Normal 色）时视为不可见
-	if h.fg and not (h.bg or h.bold or h.italic or h.underline or h.undercurl or h.reverse or h.strikethrough) then
+	-- 与 Normal 完全相同（前景同色，且没有区别于 Normal 的背景/样式）时视为不可见：
+	-- 例如 blade-runner 把 Identifier/Constant/TabLineSel 设成 Normal 色，文字会直接"消失"。
+	if not (h.bold or h.italic or h.underline or h.undercurl or h.reverse or h.strikethrough) then
 		local okn, normal = pcall(vim.api.nvim_get_hl, 0, { name = "Normal" })
-		if okn and type(normal) == "table" and normal.fg == h.fg then
-			return false
+		if okn and type(normal) == "table" then
+			local same_fg = h.fg ~= nil and h.fg == normal.fg
+			local same_bg = h.bg == nil or h.bg == normal.bg
+			if same_fg and same_bg then
+				return false
+			end
 		end
 	end
 	return true
@@ -270,7 +275,16 @@ local function define_hl(explicit, force)
 	end
 	for key, def in pairs(explicit or {}) do
 		local group = HL_LINKS[key] and ("DapView" .. key) or key
-		vim.api.nvim_set_hl(0, group, normalize_hl_def(def))
+		local norm = normalize_hl_def(def)
+		-- 显式配置若只是链接到一个"当前看不见"的组（如空的 qfFileName、与 Normal 同色的 Identifier），
+		-- 宁可退回我们挑好的回退组，也不要把内容变成隐形文字。
+		if type(norm) == "table" and norm.link and not hl_is_visible(norm.link) then
+			local spec = HL_LINKS[key]
+			if spec then
+				norm = { link = pick_hl_target(key, spec) }
+			end
+		end
+		vim.api.nvim_set_hl(0, group, norm)
 	end
 end
 
