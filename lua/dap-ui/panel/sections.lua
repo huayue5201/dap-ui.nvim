@@ -1,7 +1,7 @@
 -- dap-ui/panel/sections.lua
 -- 面板 section 注册表（扩展点）。
 --
--- panel/init.lua 与 panel/split.lua 仍然自己负责"内置 section"的渲染，
+-- panel/init.lua 与 dapview/init.lua 仍然自己负责"内置 section"的渲染，
 -- 这里只登记第三方塞进来的 section：名字、标题、放在哪一组、行怎么生成、
 -- 选中一行做什么。面板只认这张表，不认具体是谁注册的。
 --

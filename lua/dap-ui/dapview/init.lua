@@ -166,29 +166,118 @@ local cfg = {
 		base_sections = DEFAULT_SECTIONS,
 		controls = { enabled = true, position = "right", mode = "float" },
 	},
+	layout = "dapview",
 	windows = { size = 0.25, position = "below" },
+	docked = {
+		min_columns = 120,
+		windows = {
+			{ position = "left", size = 0.22, sections = { "scopes", "watches" }, default = "scopes" },
+			{ position = "right", size = 0.25, sections = { "threads", "breakpoints" }, default = "threads" },
+			{ position = "bottom", size = 0.25, sections = { "console", "repl" }, default = "console" },
+		},
+	},
 	icons = DEFAULT_ICONS,
 	keymaps = DEFAULT_KEYMAPS,
 	auto_open = true,
 	highlights = {},
 }
 
-local state = {
-	win = nil,
-	buf = nil,
-	model = nil,
-	core = nil,
-	section = nil,
-	open = false,
-	anchor = nil,
-	rows = {},
-	cursor_by_section = {},
+local shared = {
 	output_queue = {},
 	output_scheduled = false,
 	status = nil,
 	had_stop = false,
 	console_filter = nil,
 }
+
+local function new_view(allowed_sections, default_section)
+	return {
+		win = nil,
+		buf = nil,
+		model = nil,
+		core = nil,
+		section = default_section,
+		open = false,
+		anchor = nil,
+		rows = {},
+		cursor_by_section = {},
+		attached_maps = {},
+		allowed_sections = allowed_sections,
+	}
+end
+
+local views = {}
+local state = new_view(nil, nil)
+views[1] = state
+
+local function contains(list, value)
+	for _, v in ipairs(list or {}) do
+		if v == value then
+			return true
+		end
+	end
+	return false
+end
+
+local function view_for_win(win)
+	for _, v in ipairs(views) do
+		if v.win == win then
+			return v
+		end
+	end
+	return nil
+end
+
+local function view_for_buf(buf)
+	for _, v in ipairs(views) do
+		if v.buf == buf then
+			return v
+		end
+	end
+	return nil
+end
+
+local function view_is_open(v)
+	return v ~= nil
+		and v.open
+		and v.win ~= nil
+		and vim.api.nvim_win_is_valid(v.win)
+		and v.buf ~= nil
+		and vim.api.nvim_buf_is_valid(v.buf)
+end
+
+local function open_views()
+	local list = {}
+	for _, v in ipairs(views) do
+		if view_is_open(v) then
+			list[#list + 1] = v
+		end
+	end
+	return list
+end
+
+local function primary_view()
+	return views[1] or state
+end
+
+local function current_view()
+	local win = vim.api.nvim_get_current_win()
+	return view_for_win(win) or state or views[1]
+end
+
+local function with_view(v, fn, ...)
+	if not v or v == state then
+		return fn(...)
+	end
+	local prev = state
+	state = v
+	local ok, a, b = pcall(fn, ...)
+	state = prev
+	if not ok then
+		error(a, 0)
+	end
+	return a, b
+end
 
 M.cfg = cfg
 
@@ -501,15 +590,14 @@ local function current_session(s)
 	return s.sessions and s.sessions[1] or nil
 end
 
-local attached_maps = {}
-
 local function clear_attached_maps()
-	for _, m in ipairs(attached_maps) do
+	local maps = state.attached_maps or {}
+	for _, m in ipairs(maps) do
 		if vim.api.nvim_buf_is_valid(m.buf) then
 			pcall(vim.keymap.del, m.mode, m.lhs, { buffer = m.buf })
 		end
 	end
-	attached_maps = {}
+	state.attached_maps = {}
 end
 
 local function map(buf, mode, lhs, fn, desc)
@@ -519,8 +607,15 @@ local function map(buf, mode, lhs, fn, desc)
 		end
 		return
 	end
-	vim.keymap.set(mode, lhs, fn, { buffer = buf, silent = true, nowait = true, desc = desc or "dap-view" })
-	attached_maps[#attached_maps + 1] = { buf = buf, mode = mode, lhs = lhs }
+	local target = state
+	local wrapped = function()
+		local v = view_for_buf(buf) or target
+		return with_view(v, fn)
+	end
+	vim.keymap.set(mode, lhs, wrapped, { buffer = buf, silent = true, nowait = true, desc = desc or "dap-view" })
+	local maps = state.attached_maps or {}
+	state.attached_maps = maps
+	maps[#maps + 1] = { buf = buf, mode = mode, lhs = lhs }
 end
 
 ------------------------------------------------------------------
@@ -977,7 +1072,7 @@ local function render_console()
 		return
 	end
 	local lines, hls = {}, {}
-	local needle = state.console_filter and state.console_filter:lower() or nil
+	local needle = shared.console_filter and shared.console_filter:lower() or nil
 	for _, row in ipairs(console) do
 		local text = row.text or ""
 		if not needle or text:lower():find(needle, 1, true) then
@@ -1085,15 +1180,11 @@ local renderers = {
 	console = render_console,
 }
 
---- 根据当前 section 刷新内容。
-function M.render()
+local refresh_winbar_current
+
+--- 根据当前 section 刷新内容（当前激活的 view）。
+local function render_current()
 	if not state.open then
-		return
-	end
-	if vim.in_fast_event() then
-		vim.schedule(function()
-			pcall(M.render)
-		end)
 		return
 	end
 	if
@@ -1130,7 +1221,27 @@ function M.render()
 			state.rows = {}
 		end
 	end
-	M.refresh_winbar()
+	refresh_winbar_current()
+end
+
+--- 刷新所有打开的 view。
+function M.render()
+	if vim.in_fast_event() then
+		vim.schedule(function()
+			pcall(M.render)
+		end)
+		return
+	end
+	local any = false
+	for _, v in ipairs(views) do
+		if view_is_open(v) then
+			any = true
+			with_view(v, render_current)
+		end
+	end
+	if any then
+		M.refresh_controls()
+	end
 end
 
 ------------------------------------------------------------------
@@ -1155,11 +1266,31 @@ end
 
 local function section_list()
 	local list = {}
+	local allowed = state and state.allowed_sections
 	for _, name in ipairs(cfg.winbar.sections or {}) do
 		local s = section_config(name)
-		if s and custom_visible(name) then
+		if s and custom_visible(name) and (not allowed or contains(allowed, name)) then
 			local icon = cfg.icons[name] or ""
 			list[#list + 1] = { name = name, label = s.label or name, icon = icon, keymap = s.keymap }
+		end
+	end
+	-- 若该窗口配置的 sections 里有未列在全局 winbar.sections 中的名字，也补上
+	if allowed then
+		for _, name in ipairs(allowed) do
+			local exists = false
+			for _, item in ipairs(list) do
+				if item.name == name then
+					exists = true
+					break
+				end
+			end
+			if not exists then
+				local s = section_config(name)
+				if s and custom_visible(name) then
+					local icon = cfg.icons[name] or ""
+					list[#list + 1] = { name = name, label = s.label or name, icon = icon, keymap = s.keymap }
+				end
+			end
 		end
 	end
 	return list
@@ -1195,11 +1326,16 @@ function M.refresh_controls()
 		end)
 		return
 	end
-	if controls_mode() ~= "float" or not M.is_open() or not (state.win and vim.api.nvim_win_is_valid(state.win)) then
+	local anchor = primary_view()
+	if
+		controls_mode() ~= "float"
+		or not M.is_open()
+		or not (anchor and anchor.win and vim.api.nvim_win_is_valid(anchor.win))
+	then
 		controls_mod.close()
 		return
 	end
-	controls_mod.update({ panel_win = state.win, items = control_items() })
+	controls_mod.update({ panel_win = anchor.win, items = control_items() })
 end
 
 function M.controls_winid()
@@ -1279,7 +1415,7 @@ function M.winbar_string(current, status)
 	return table.concat(parts, "")
 end
 
-function M.refresh_winbar()
+refresh_winbar_current = function()
 	if not (state.win and vim.api.nvim_win_is_valid(state.win)) then
 		return
 	end
@@ -1293,6 +1429,14 @@ function M.refresh_winbar()
 	else
 		vim.wo[state.win].winbar = ""
 	end
+end
+
+function M.refresh_winbar()
+	for _, v in ipairs(views) do
+		if view_is_open(v) then
+			with_view(v, refresh_winbar_current)
+		end
+	end
 	M.refresh_controls()
 end
 
@@ -1303,11 +1447,23 @@ end
 
 --- winbar 点击处理（由 click 区域调用）。
 function M._on_click(idx)
-	local sections = section_list()
-	local s = sections[idx]
-	if s then
-		M.switch_section(s.name)
+	local target = nil
+	if vim.fn.getmousepos then
+		pcall(function()
+			local m = vim.fn.getmousepos()
+			if m and m.winid and m.winid ~= 0 then
+				target = view_for_win(m.winid)
+			end
+		end)
 	end
+	target = target or view_for_win(vim.api.nvim_get_current_win()) or state
+	with_view(target, function()
+		local sections = section_list()
+		local s = sections[idx]
+		if s then
+			M.switch_section(s.name)
+		end
+	end)
 end
 
 function M._on_control(idx)
@@ -1389,7 +1545,7 @@ local function open_file(path, line)
 		return true
 	end
 	for _, w in ipairs(vim.api.nvim_list_wins()) do
-		if w ~= state.win and vim.api.nvim_win_is_valid(w) then
+		if not view_for_win(w) and vim.api.nvim_win_is_valid(w) then
 			local ok = pcall(vim.api.nvim_win_call, w, function()
 				vim.cmd("edit " .. vim.fn.fnameescape(path))
 				if line then
@@ -1414,7 +1570,7 @@ end
 
 local function jump_to_source_window()
 	for _, w in ipairs(vim.api.nvim_list_wins()) do
-		if w ~= state.win and not is_float_win(w) and vim.api.nvim_win_is_valid(w) then
+		if not view_for_win(w) and not is_float_win(w) and vim.api.nvim_win_is_valid(w) then
 			return w
 		end
 	end
@@ -1629,12 +1785,12 @@ local function copy_console_line()
 end
 
 local function filter_console()
-	local current = state.console_filter or ""
+	local current = shared.console_filter or ""
 	vim.ui.input({ prompt = "Filter console (empty = clear): ", default = current }, function(input)
 		if input == nil then
 			return
 		end
-		state.console_filter = input ~= "" and input or nil
+		shared.console_filter = input ~= "" and input or nil
 		M.render()
 	end)
 end
@@ -2007,6 +2163,23 @@ local function attach_and_switch(name)
 	restore_cursor()
 end
 
+local function resolve_section_view(name)
+	local cw = view_for_win(vim.api.nvim_get_current_win())
+	if cw and cw.open and (not cw.allowed_sections or contains(cw.allowed_sections, name)) then
+		return cw
+	end
+	local cb = view_for_buf(vim.api.nvim_get_current_buf())
+	if cb and cb.open and (not cb.allowed_sections or contains(cb.allowed_sections, name)) then
+		return cb
+	end
+	for _, v in ipairs(views) do
+		if view_is_open(v) and (not v.allowed_sections or contains(v.allowed_sections, name)) then
+			return v
+		end
+	end
+	return nil
+end
+
 function M.switch_section(name)
 	if vim.in_fast_event() then
 		vim.schedule(function()
@@ -2017,26 +2190,35 @@ function M.switch_section(name)
 	if not M.is_open() then
 		M.open()
 	end
-	-- 光标位置按 section 记住
-	save_cursor()
-	state.cursor_by_section = state.cursor_by_section or {}
-	attach_and_switch(name)
+	local v = resolve_section_view(name)
+	if not v or not v.open then
+		return
+	end
+	with_view(v, function()
+		-- 光标位置按 section 记住
+		save_cursor()
+		state.cursor_by_section = state.cursor_by_section or {}
+		attach_and_switch(name)
+	end)
 end
 
 function M.cycle_section(delta)
-	local list = section_list()
-	if #list == 0 then
-		return
-	end
-	local idx = 1
-	for i, s in ipairs(list) do
-		if s.name == state.section then
-			idx = i
-			break
+	local v = current_view()
+	with_view(v, function()
+		local list = section_list()
+		if #list == 0 then
+			return
 		end
-	end
-	idx = ((idx - 1 + delta) % #list) + 1
-	M.switch_section(list[idx].name)
+		local idx = 1
+		for i, s in ipairs(list) do
+			if s.name == state.section then
+				idx = i
+				break
+			end
+		end
+		idx = ((idx - 1 + delta) % #list) + 1
+		M.switch_section(list[idx].name)
+	end)
 end
 
 ------------------------------------------------------------------
@@ -2044,12 +2226,15 @@ end
 ------------------------------------------------------------------
 
 function M.is_open()
-	return state.open
-		and state.win ~= nil
-		and vim.api.nvim_win_is_valid(state.win)
-		and state.buf ~= nil
-		and vim.api.nvim_buf_is_valid(state.buf)
+	for _, v in ipairs(views) do
+		if view_is_open(v) then
+			return true
+		end
+	end
+	return false
 end
+
+local buffer_seq = 0
 
 local function create_buffer()
 	local buf = state.buf
@@ -2061,12 +2246,14 @@ local function create_buffer()
 	vim.bo[buf].bufhidden = "hide"
 	vim.bo[buf].swapfile = false
 	vim.bo[buf].filetype = "dap-view"
-	pcall(vim.api.nvim_buf_set_name, buf, "dap-view://main")
+	buffer_seq = buffer_seq + 1
+	local name = buffer_seq == 1 and "dap-view://main" or ("dap-view://" .. buffer_seq)
+	pcall(vim.api.nvim_buf_set_name, buf, name)
 	state.buf = buf
 	return buf
 end
 
-local function setup_win(win)
+local function setup_win(win, position)
 	vim.wo[win].number = false
 	vim.wo[win].relativenumber = false
 	vim.wo[win].signcolumn = "no"
@@ -2076,7 +2263,7 @@ local function setup_win(win)
 	vim.wo[win].cursorlineopt = "both"
 	vim.wo[win].list = false
 
-	local pos = cfg.windows.position or "below"
+	local pos = position or cfg.windows.position or "below"
 	if pos == "left" or pos == "right" then
 		vim.wo[win].winfixwidth = true
 		vim.wo[win].winfixheight = false
@@ -2087,6 +2274,88 @@ local function setup_win(win)
 end
 
 --- 打开窗口（不抢焦点；显式聚焦请调 M.focus()）。
+local function split_cmd(pos, size, default_size)
+	if pos == "left" or pos == "right" then
+		local width = width_or_height(size or default_size, vim.o.columns, true)
+		return (pos == "left" and "topleft vertical " or "botright vertical ") .. width .. "new"
+	end
+	local height = width_or_height(size or default_size, vim.o.lines, false)
+	return (pos == "above" and "topleft " or "botright ") .. height .. "new"
+end
+
+local function open_single(opts)
+	-- 单窗口模式：如果上一次是 docked，重新建一个无 section 限制的 view
+	local model, core = state.model, state.core
+	if state.allowed_sections ~= nil or #views > 1 then
+		state = new_view(nil, cfg.winbar.default_section)
+		state.model = model
+		state.core = core
+		views = { state }
+	end
+	local buf = create_buffer()
+	local anchor = vim.api.nvim_get_current_win()
+	state.anchor = anchor
+	local pos = cfg.windows.position or "below"
+	vim.cmd(split_cmd(pos, opts.size, cfg.windows.size))
+	local win = vim.api.nvim_get_current_win()
+	vim.api.nvim_win_set_buf(win, buf)
+	setup_win(win, pos)
+	state.win = win
+	state.open = true
+	if vim.api.nvim_win_is_valid(anchor) then
+		vim.api.nvim_set_current_win(anchor)
+	end
+	state.section = state.section or cfg.winbar.default_section or "watches"
+	refresh_winbar_current()
+	-- 首次进入时按默认 section 初始化键位和内容
+	attach_and_switch(state.section)
+	return win
+end
+
+local function open_docked(opts)
+	local specs = cfg.docked.windows or {}
+	local model, core = state.model, state.core
+	local anchor = vim.api.nvim_get_current_win()
+	local fresh = {}
+	for i, spec in ipairs(specs) do
+		local v = new_view(spec.sections, spec.default)
+		v.model = model
+		v.core = core
+		fresh[i] = v
+	end
+	views = fresh
+	state = views[1]
+	for idx, v in ipairs(views) do
+		local spec = specs[idx]
+		local pos = spec.position or "bottom"
+		if vim.api.nvim_win_is_valid(anchor) then
+			vim.api.nvim_set_current_win(anchor)
+		end
+		vim.cmd(split_cmd(pos, spec.size, cfg.windows.size))
+		local win = vim.api.nvim_get_current_win()
+		with_view(v, function()
+			local buf = create_buffer()
+			vim.api.nvim_win_set_buf(win, buf)
+			setup_win(win, pos)
+			v.win = win
+			v.buf = buf
+			v.open = true
+			v.anchor = anchor
+			v.section = v.section or cfg.winbar.default_section or "watches"
+			-- 确保 section 在该窗口允许列表中
+			if v.allowed_sections and not contains(v.allowed_sections, v.section) then
+				v.section = v.allowed_sections[1] or "watches"
+			end
+			attach_and_switch(v.section)
+		end)
+	end
+	if vim.api.nvim_win_is_valid(anchor) then
+		vim.api.nvim_set_current_win(anchor)
+	end
+	M.render()
+	return views[1] and views[1].win
+end
+
 function M.open(opts)
 	if vim.in_fast_event() then
 		vim.schedule(function()
@@ -2096,60 +2365,58 @@ function M.open(opts)
 	end
 	opts = opts or {}
 	if M.is_open() then
-		return state.win
+		local open = open_views()
+		return open[1] and open[1].win or nil
 	end
 	if not state.model then
 		M.setup(opts.cfg or opts)
 	end
-	local buf = create_buffer()
-	local anchor = vim.api.nvim_get_current_win()
-	state.anchor = anchor
-	local pos = cfg.windows.position or "below"
-	local size = opts.size
-	local cmd
-	if pos == "left" or pos == "right" then
-		local width = width_or_height(size or cfg.windows.size, vim.o.columns, true)
-		cmd = (pos == "left" and "topleft vertical " or "botright vertical ") .. width .. "new"
-	else
-		local height = width_or_height(size or cfg.windows.size, vim.o.lines, false)
-		cmd = (pos == "above" and "topleft " or "botright ") .. height .. "new"
+	local layout = cfg.layout or "dapview"
+	if layout == "docked" and #(cfg.docked.windows or {}) > 0 and vim.o.columns >= (cfg.docked.min_columns or 0) then
+		return open_docked(opts)
 	end
-	vim.cmd(cmd)
-	local win = vim.api.nvim_get_current_win()
-	vim.api.nvim_win_set_buf(win, buf)
-	setup_win(win)
-	state.win = win
-	state.open = true
-	if vim.api.nvim_win_is_valid(anchor) then
-		vim.api.nvim_set_current_win(anchor)
-	end
-	state.section = state.section or cfg.winbar.default_section or "watches"
-	M.refresh_winbar()
-	-- 首次进入时按默认 section 初始化键位和内容
-	attach_and_switch(state.section)
-	return win
+	return open_single(opts)
 end
 
-function M.focus()
+function M.focus(target)
 	if not M.is_open() then
 		M.open()
 	end
-	if M.is_open() then
-		vim.api.nvim_set_current_win(state.win)
+	if not M.is_open() then
+		return
+	end
+	local v
+	if type(target) == "number" then
+		v = views[target] or views[1]
+	elseif type(target) == "string" then
+		for _, vv in ipairs(views) do
+			if view_is_open(vv) and vv.section == target then
+				v = vv
+				break
+			end
+		end
+		v = v or views[1]
+	else
+		v = views[1]
+	end
+	if v and v.win and vim.api.nvim_win_is_valid(v.win) then
+		vim.api.nvim_set_current_win(v.win)
 	end
 end
 
 function M.close()
-	if not state.open then
+	if not M.is_open() then
 		return
 	end
-	local win = state.win
-	state.open = false
 	controls_mod.close()
-	if win and vim.api.nvim_win_is_valid(win) then
-		pcall(vim.api.nvim_win_close, win, true)
+	for _, v in ipairs(views) do
+		local win = v.win
+		v.open = false
+		if win and vim.api.nvim_win_is_valid(win) then
+			pcall(vim.api.nvim_win_close, win, true)
+		end
+		v.win = nil
 	end
-	state.win = nil
 end
 
 function M.toggle()
@@ -2165,12 +2432,12 @@ end
 ------------------------------------------------------------------
 
 local function console_flush()
-	state.output_scheduled = false
-	if #state.output_queue == 0 then
+	shared.output_scheduled = false
+	if #shared.output_queue == 0 then
 		return
 	end
-	local items = state.output_queue
-	state.output_queue = {}
+	local items = shared.output_queue
+	shared.output_queue = {}
 	state.model:console_append_batch(items)
 end
 
@@ -2185,7 +2452,7 @@ function M.on_event(event, payload)
 		return
 	end
 	if event == "session.stopped" then
-		state.had_stop = true
+		shared.had_stop = true
 		state.model:on_stopped(payload)
 		state.model:sync_threads(snap())
 		if cfg.auto_open and not M.is_open() then
@@ -2203,7 +2470,7 @@ function M.on_event(event, payload)
 		M.render()
 	elseif event == "session.launching" then
 		-- 按 <leader>dr 立刻给反馈：面板先打开，等 attach/initialize 的那几秒不是"没反应"
-		state.had_stop = false
+		shared.had_stop = false
 		if cfg.auto_open and not M.is_open() then
 			M.open()
 		end
@@ -2250,31 +2517,43 @@ function M.on_event(event, payload)
 	elseif event == "session.terminated" or event == "session.closed" then
 		state.model:reset()
 		if event == "session.terminated" then
-			if not state.status or state.status == "Running" or state.status == "Paused" then
-				state.status = "Ended"
+			if not shared.status or shared.status == "Running" or shared.status == "Paused" then
+				shared.status = "Ended"
 			end
 		elseif payload and payload.reason ~= "restart" then
-			if not state.status or state.status == "Running" or state.status == "Paused" then
-				state.status = "Ended"
+			if not shared.status or shared.status == "Running" or shared.status == "Paused" then
+				shared.status = "Ended"
 			end
 		end
 		-- 不自动关面板：否则无断点/秒退时用户看不到任何反馈；保留输出 section 方便查看
 		if M.is_open() then
-			if not state.had_stop and state.section ~= "console" then
-				state.section = "console"
-				state.model:set_section("console")
+			if not shared.had_stop then
+				for _, v in ipairs(views) do
+					if
+						view_is_open(v)
+						and v.section ~= "console"
+						and (not v.allowed_sections or contains(v.allowed_sections, "console"))
+					then
+						with_view(v, function()
+							v.section = "console"
+							v.model:set_section("console")
+							attach_and_switch("console")
+						end)
+						break
+					end
+				end
 			end
 			M.render()
 		end
 	elseif event == "session.thread" or event == "session.state" then
 		M.render()
 	elseif event == "session.output" then
-		state.output_queue[#state.output_queue + 1] = {
+		shared.output_queue[#shared.output_queue + 1] = {
 			text = payload and payload.output,
 			kind = payload and payload.category == "stderr" and "error" or "console",
 		}
-		if not state.output_scheduled then
-			state.output_scheduled = true
+		if not shared.output_scheduled then
+			shared.output_scheduled = true
 			vim.schedule(console_flush)
 		end
 	elseif event == "breakpoint.*" or event == "watch.*" then
@@ -2288,24 +2567,69 @@ end
 -- 对外接口（dap-ui/init.lua 用它替换 panel）
 ------------------------------------------------------------------
 
+local function active_view()
+	local cw = view_for_win(vim.api.nvim_get_current_win())
+	if cw and cw.open then
+		return cw
+	end
+	local cb = view_for_buf(vim.api.nvim_get_current_buf())
+	if cb and cb.open then
+		return cb
+	end
+	return state or views[1]
+end
+
 function M.model()
-	return state.model
+	return (primary_view() or state).model
 end
 
 function M.rows()
-	return state.rows
+	local v = active_view()
+	return v and v.rows or {}
 end
 
-function M.winid()
-	return M.is_open() and state.win or nil
+function M.winid(index)
+	if not M.is_open() then
+		return nil
+	end
+	if type(index) == "number" then
+		local v = views[index]
+		return v and view_is_open(v) and v.win or nil
+	end
+	local v = active_view()
+	return v and v.win or nil
 end
 
-function M.bufnr()
-	return M.is_open() and state.buf or nil
+function M.bufnr(index)
+	if not M.is_open() then
+		return nil
+	end
+	if type(index) == "number" then
+		local v = views[index]
+		return v and view_is_open(v) and v.buf or nil
+	end
+	local v = active_view()
+	return v and v.buf or nil
 end
 
-function M.section()
-	return state.section
+function M.section(index)
+	if type(index) == "number" then
+		local v = views[index]
+		return v and v.section or nil
+	end
+	local v = active_view()
+	return v and v.section or state.section
+end
+
+--- 当前布局里打开的窗口列表（docked 多窗口/测试用）。
+function M.windows()
+	local out = {}
+	for _, v in ipairs(views) do
+		if view_is_open(v) then
+			out[#out + 1] = { win = v.win, buf = v.buf, section = v.section }
+		end
+	end
+	return out
 end
 
 --- 切换到指定 section（命令/脚本用）。
@@ -2319,10 +2643,15 @@ end
 
 function M.open_console_window()
 	M.switch_section("console")
-	return M.winid()
+	M.focus("console")
+	local v = resolve_section_view("console")
+	return v and v.win or M.winid()
 end
 
 function M.close_console_window()
+	if #open_views() > 1 then
+		return
+	end
 	if state.section == "console" then
 		M.close()
 	end
@@ -2588,24 +2917,44 @@ end
 --- 初始化：cfg 与 dap-ui/init.lua 的配置结构对齐，额外支持 `dapview` 子表。
 function M.setup(opts, core)
 	opts = opts or {}
-	state.had_stop = false
-	state.console_filter = nil
+	shared.had_stop = false
+	shared.console_filter = nil
+	state = new_view(nil, nil)
+	views = { state }
 	state.core = core or core_mod
 	state.model = Model.new(state.core)
 	state.model:on_change(function()
-		-- 兼容旧代码/第三方直接 `model:set_section(...)`：同步到 dapview 的 section
-		local ms = state.model.section
-		if ms and ms ~= state.section and (ms == "repl" or renderers[ms] or custom_def(ms)) then
-			if state.open then
-				M.switch_section(ms)
-				return
+		if vim.in_fast_event() then
+			safe_call(M.render)
+			return
+		end
+		if #open_views() <= 1 then
+			-- 兼容旧代码/第三方直接 `model:set_section(...)`：同步到 dapview 的 section
+			local ms = state.model.section
+			if ms and ms ~= state.section and (ms == "repl" or renderers[ms] or custom_def(ms)) then
+				if state.open then
+					M.switch_section(ms)
+					return
+				end
+				state.section = ms
 			end
-			state.section = ms
 		end
 		safe_call(M.render)
 	end)
+	if opts.layout then
+		cfg.layout = opts.layout
+	end
+	if type(opts.docked) == "table" then
+		deep_merge(cfg.docked, opts.docked)
+		if opts.docked.windows then
+			cfg.docked.windows = opts.docked.windows
+		end
+	end
 	if type(opts.dapview) == "table" then
 		deep_merge(cfg, opts.dapview)
+		if type(opts.dapview.docked) == "table" and opts.dapview.docked.windows then
+			cfg.docked.windows = opts.dapview.docked.windows
+		end
 	end
 	if type(opts.layout_opts) == "table" then
 		deep_merge(cfg, opts.layout_opts)

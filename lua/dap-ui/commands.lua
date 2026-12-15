@@ -528,12 +528,19 @@ local function open_section(name)
 	if not panel.is_open() then
 		panel.open()
 	end
-	local model = panel.model()
-	if model then
-		model:set_section(name)
-		if model._changed then
-			model:_changed()
+	if panel.show then
+		panel.show(name)
+	else
+		local model = panel.model()
+		if model then
+			model:set_section(name)
+			if model._changed then
+				model:_changed()
+			end
 		end
+	end
+	if panel.focus then
+		pcall(panel.focus, name)
 	end
 end
 

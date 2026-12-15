@@ -123,7 +123,6 @@ for _, spec in ipairs({
 	"spec_ui_model",
 	"spec_ui_prompt",
 	"spec_ui_render",
-	"spec_ui_split",
 	"spec_ui_tree",
 	"spec_ui_watch",
 	"spec_ux",

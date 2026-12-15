@@ -43,7 +43,7 @@ vim.fn.writefile({
 }, file)
 
 core.setup()
-ui.setup({ layout = "split" })
+ui.setup({ layout = "dapview" })
 ui.enable()
 ui.keymaps()
 pytools.setup({ python = vim.fn.exepath("python3") })
@@ -74,9 +74,8 @@ end, 20)
 check(jumped, "命中断点后自动聚焦到断点所在行", vim.api.nvim_win_get_cursor(0)[1])
 
 local panel = require("dap-ui.panel")
-local split = require("dap-ui.panel.split")
 vim.wait(3000, function()
-	return split.is_open() or panel.is_open()
+	return panel.is_open()
 end, 50)
 check(panel.is_open(), "面板自动打开")
 

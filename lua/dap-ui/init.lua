@@ -41,10 +41,9 @@ local cfg = {
 	hover = { enabled = true, on_cursor_hold = false },
 	terminal = { enabled = true, height = 10, auto_close = true, keep_focus = false },
 	statusline = true,
-	-- 排布：panel（单窗口切 section，默认）| split（栈/监视+断点/输出 三块并排）
+	-- 排布：panel（旧单窗口切 section）| dapview（默认，单窗口 winbar 标签页）| docked（dapview 多窗口停靠布局）
 	layout = "panel",
-	split = { width = nil, height = 8, jump_to_frame = true },
-	-- dapview 布局（复刻 nvim-dap-view）：winbar 标签页 + 单窗口
+	-- dapview / docked 布局配置
 	dapview = nil,
 }
 
@@ -75,14 +74,6 @@ end
 
 --- 输出独立窗口（宽屏下栈和输出并排）。再调一次关掉。
 function M.console_window(opts)
-	-- split 布局里底部窗口本来就是输出：把焦点给它，而不是再开一个
-	if panel and panel.cfg and panel.cfg.layout == "split" then
-		local sm = require("dap-ui.panel.split")
-		if sm.is_open() then
-			sm.focus("bottom")
-			return sm.winid("bottom")
-		end
-	end
 	return panel and panel.open_console_window(opts)
 end
 
@@ -530,7 +521,7 @@ function M.show_watch()
 	return panel and panel.show_watch and panel.show_watch() or require("dap-ui.panel").show_watch()
 end
 
---- 面板开关（keymaps 的 toggle_panel 动作走这里，兼容 panel/split/dapview 三种布局）。
+--- 面板开关（keymaps 的 toggle_panel 动作走这里，兼容 panel/dapview/docked 布局）。
 function M.toggle_panel()
 	if panel then
 		panel.toggle()
@@ -567,11 +558,6 @@ function M.setup(opts)
 		cfg.layout = opts.layout
 	elseif type(opts.dapview) == "table" and opts.dapview.layout ~= nil then
 		cfg.layout = opts.dapview.layout
-	end
-	if type(opts.split) == "table" then
-		for k, v in pairs(opts.split) do
-			cfg.split[k] = v
-		end
 	end
 	if type(opts.dapview) == "table" then
 		cfg.dapview = opts.dapview
@@ -614,13 +600,14 @@ function M.setup(opts)
 			popts[k] = v
 		end
 		popts.layout = cfg.layout
-		popts.split = cfg.split
 		local panel_mod = require("dap-ui.panel")
-		if cfg.layout == "dapview" then
+		if cfg.layout == "dapview" or cfg.layout == "docked" then
 			local dopts = type(opts.dapview) == "table" and opts.dapview or {}
+			dopts.layout = cfg.layout
 			panel = require("dap-ui.dapview").setup(dopts, cfg.core or core)
 			panel_mod._delegate = panel
 		else
+			cfg.layout = "panel"
 			panel_mod._delegate = nil
 			panel = panel_mod.setup(popts, cfg.core or core)
 		end
