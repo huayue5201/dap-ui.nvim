@@ -95,7 +95,7 @@ clear, `y` copy, `w` add watch.
 
 Optional global keymaps (see README; not applied by default):
   `<F5>` continue/launch   `<S-F5>` stop       `<F9>` toggle breakpoint
-  `<F10>` step over        `<F11>` step into   `<S-F11>` step out
+  `<F10>` step over        `<leader>d]` step into   `<leader>d[` step out
   `<F6>` pause             `<leader>du` panel  `<leader>d?` help
   `<leader>dr/ds/dp/...`   see README and `keymaps.apply`
 

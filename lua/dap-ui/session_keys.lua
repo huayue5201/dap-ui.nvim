@@ -1,6 +1,7 @@
 -- dap-ui/session_keys.lua
 -- Optional session-scoped key overrides (K hover, [d/]d frame navigation, optional arrow stepping).
--- Stepping follows VS Code defaults (F10 / F11 / <S-F11>); arrow stepping is opt-in via
+-- Step over defaults to F10; F11 conflicts with macOS system keys, so the defaults use
+-- <leader>d] / <leader>d[ for step into / out. Arrow stepping is opt-in via
 -- `step = true` in setup() so the cursor keys keep their normal editing behavior.
 -- Opt-in: users call require("dap-ui.session_keys").setup{...} from their config.
 local M = {}
@@ -47,7 +48,7 @@ function M.setup(opts)
 	end
 	local hover_desc = "[D]ap [H]over"
 	local hover = opts.hover ~= false
-	-- Arrow stepping is intentionally off by default: VS Code uses F10/F11/<S-F11>.
+	-- Arrow stepping is intentionally off by default: use the F10 / <leader>d] / <leader>d[ defaults.
 	local step = opts.step == true
 	local saved_globals = {}
 	local saved_buffers = {}
