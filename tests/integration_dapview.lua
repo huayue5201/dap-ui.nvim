@@ -102,6 +102,11 @@ check(threads_text:find("%.py:%d+") ~= nil, "帧行带 path:line", threads_text)
 -- 作用域 section：<CR> 展开 Locals
 vim.api.nvim_feedkeys("S", "x", false)
 check(dv.section() == "scopes", "按 S 切到 scopes")
+vim.api.nvim_feedkeys(">", "x", false)
+check(dv.section() == "exceptions", "按 > 切到下一个 section", tostring(dv.section()))
+vim.api.nvim_feedkeys("<", "x", false)
+check(dv.section() == "scopes", "按 < 切回上一个 section", tostring(dv.section()))
+
 vim.wait(3000, function()
 	return text():find("Locals", 1, true) ~= nil
 end, 20)

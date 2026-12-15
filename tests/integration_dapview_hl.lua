@@ -59,6 +59,21 @@ check(we ~= "Identifier", "隐形显式 link 被替换", tostring(we))
 local fn = vim.api.nvim_get_hl(0, { name = "DapViewFileName", link = true }).link
 check(fn ~= "qfFileName", "空组显式 link 被替换", tostring(fn))
 
+
+-- section 图标各自有高亮，且前景色互不相同（至少不是全部同色）
+local icon_fgs = {}
+for _, name in ipairs({ "Watches", "Scopes", "Exceptions", "Breakpoints", "Threads", "Repl", "Sessions", "Console" }) do
+	local h = vim.api.nvim_get_hl(0, { name = "DapViewIcon" .. name })
+	if h.fg then
+		icon_fgs[h.fg] = true
+	end
+end
+local n_fg = 0
+for _ in pairs(icon_fgs) do
+	n_fg = n_fg + 1
+end
+check(n_fg >= 4, "section 图标颜色有区分", tostring(n_fg))
+
 if #failures > 0 then
 	print(#failures .. " failure(s)")
 	for _, f in ipairs(failures) do

@@ -93,8 +93,8 @@ local DEFAULT_KEYMAPS = {
 	},
 	console = { clear = "c", copy_value = "y", filter = "/" },
 	base = {
-		next_view = "]v",
-		prev_view = "[v",
+		next_view = { "]v", ">" },
+		prev_view = { "[v", "<" },
 		jump_to_first = "[V",
 		jump_to_last = "]V",
 		help = "g?",
@@ -175,6 +175,21 @@ local HL_LINKS = {
 	Constant = { link = "Constant", fallbacks = { "Number", "Type" } },
 	VirtualText = { link = "NonText", fallbacks = { "Comment" } },
 }
+
+local ICON_HL = {
+	watches = { link = "Function", fallbacks = { "Type", "Directory", "Keyword" } },
+	scopes = { link = "Type", fallbacks = { "Function", "Keyword" } },
+	exceptions = { link = "DiagnosticWarn", fallbacks = { "Keyword", "Constant", "Number" } },
+	breakpoints = { link = "DiagnosticError", fallbacks = { "Keyword", "Constant", "Number" } },
+	threads = { link = "Special", fallbacks = { "Tag", "Function", "Type" } },
+	repl = { link = "String", fallbacks = { "Keyword", "Function" } },
+	sessions = { link = "Keyword", fallbacks = { "Function", "Type" } },
+	console = { link = "Constant", fallbacks = { "Number", "Comment" } },
+}
+
+local function icon_hl_key(name)
+	return "Icon" .. name:sub(1, 1):upper() .. name:sub(2)
+end
 
 local TYPE_HL = {
 	boolean = "Boolean",
@@ -263,6 +278,51 @@ local function pick_hl_target(name, spec)
 	return spec.link
 end
 
+--- 某个字段组（Tab/TabSelected）解析后的实际属性表。
+local function resolved_attrs(group)
+	local ok, h = pcall(vim.api.nvim_get_hl, 0, { name = group, link = false })
+	if ok and type(h) == "table" then
+		return h
+	end
+	return {}
+end
+
+--- 生成 section 图标高亮：前景取自 ICON_HL 挑出的主题色，背景跟当前 Tab/TabSelected 保持一致。
+local function define_icon_hl(name, force)
+	local spec = ICON_HL[name]
+	if not spec then
+		return
+	end
+	local target = pick_hl_target(icon_hl_key(name), spec)
+	local fg = resolved_attrs(target)
+	local tab = resolved_attrs(pick_hl_target("Tab", HL_LINKS.Tab))
+	local sel = resolved_attrs(pick_hl_target("TabSelected", HL_LINKS.TabSelected))
+	local function compose(bg)
+		local def = {
+			fg = fg.fg,
+			bg = bg.bg,
+			bold = fg.bold,
+			italic = fg.italic,
+			underline = fg.underline,
+		}
+		if not def.fg and target then
+			def.link = target
+		end
+		return def
+	end
+	local key = icon_hl_key(name)
+	for suffix, bg in pairs({ [""] = tab, Selected = sel }) do
+		local group = "DapView" .. key .. suffix
+		local def = compose(bg)
+		if force then
+			vim.api.nvim_set_hl(0, group, def)
+		else
+			def.default = true
+			vim.api.nvim_set_hl(0, group, def)
+		end
+	end
+end
+
 --- 定义 DapView* 高亮组；explicit 可覆盖任意逻辑名（HL_LINKS 的 key）或完整组名。
 local function define_hl(explicit, force)
 	for name, spec in pairs(HL_LINKS) do
@@ -272,6 +332,9 @@ local function define_hl(explicit, force)
 		else
 			vim.api.nvim_set_hl(0, "DapView" .. name, { default = true, link = target })
 		end
+	end
+	for name, _ in pairs(ICON_HL) do
+		define_icon_hl(name, force)
 	end
 	for key, def in pairs(explicit or {}) do
 		local group = HL_LINKS[key] and ("DapView" .. key) or key
@@ -934,15 +997,20 @@ function M.winbar_string(current, status)
 			label = label()
 		end
 		local icon = s.icon
+		local label_short = selected and "TabSelected" or "Tab"
+		local body = ""
 		if icon and icon ~= "" then
-			label = icon .. " " .. label
+			local icon_short = selected and (icon_hl_key(s.name) .. "Selected") or icon_hl_key(s.name)
+			body = body .. winbar_hl(icon, icon_short)
+		else
+			body = body .. winbar_hl(" ", label_short)
 		end
 		local desc = " " .. label .. " "
 		if cfg.winbar.show_keymap_hints and s.keymap then
 			desc = desc .. "[" .. s.keymap .. "] "
 		end
-		desc = clickable(desc, "dap-ui.dapview", "_on_click", i)
-		desc = winbar_hl(desc, selected and "TabSelected" or "Tab")
+		body = body .. winbar_hl(desc, label_short)
+		desc = clickable(body, "dap-ui.dapview", "_on_click", i)
 		local suffix = (sep and sep[2]) and winbar_hl(sep[2], hl_sep) or ""
 		parts[#parts + 1] = prefix .. desc .. suffix
 	end
