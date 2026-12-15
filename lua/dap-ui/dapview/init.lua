@@ -131,7 +131,6 @@ local DEFAULT_KEYMAPS = {
 	sessions = { switch_session = { "<CR>", "<2-LeftMouse>" } },
 	breakpoints = {
 		delete_breakpoint = "d",
-		toggle_breakpoint = "i",
 		toggle_breakpoint_enabled = "t",
 		set_condition = "s",
 		set_log_message = "m",
@@ -2127,14 +2126,18 @@ local function attach_section_keys(buf)
 		map(buf, "n", cfg.keymaps.watches.edit_expression, edit_watch_expression, "dap-view: edit")
 	elseif state.section == "breakpoints" then
 		map(buf, "n", cfg.keymaps.breakpoints.jump_to_breakpoint, breakpoint_jump, "dap-view: jump to breakpoint")
-		map(buf, "n", cfg.keymaps.breakpoints.toggle_breakpoint, breakpoint_toggle, "dap-view: toggle breakpoint")
-		map(
-			buf,
-			"n",
-			cfg.keymaps.breakpoints.toggle_breakpoint_enabled,
-			breakpoint_toggle,
-			"dap-view: enable/disable breakpoint"
-		)
+		if cfg.keymaps.breakpoints.toggle_breakpoint then
+			map(buf, "n", cfg.keymaps.breakpoints.toggle_breakpoint, breakpoint_toggle, "dap-view: toggle breakpoint")
+		end
+		if cfg.keymaps.breakpoints.toggle_breakpoint_enabled then
+			map(
+				buf,
+				"n",
+				cfg.keymaps.breakpoints.toggle_breakpoint_enabled,
+				breakpoint_toggle,
+				"dap-view: enable/disable breakpoint"
+			)
+		end
 		map(buf, "n", cfg.keymaps.breakpoints.delete_breakpoint, breakpoint_delete, "dap-view: delete breakpoint")
 		map(buf, "n", cfg.keymaps.breakpoints.set_condition, function()
 			breakpoint_patch("condition", "Breakpoint condition")

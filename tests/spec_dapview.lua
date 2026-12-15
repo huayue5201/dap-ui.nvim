@@ -30,7 +30,7 @@ describe("dapview", function()
 		reset_cfg()
 		local bp_keys = dv.cfg.keymaps.breakpoints
 		assert_eq("t", bp_keys.toggle_breakpoint_enabled)
-		assert_eq("i", bp_keys.toggle_breakpoint)
+		assert_eq(nil, bp_keys.toggle_breakpoint)
 		assert_eq("d", bp_keys.delete_breakpoint)
 	end)
 

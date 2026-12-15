@@ -221,7 +221,7 @@ Highlight logical names: `verified`, `pending`, `rejected`, `error`, `unsupporte
 - `:DapCoreUI open scopes|threads|console|breakpoints|watches|exceptions|disasm|memory|modules|repl|sessions`
 - Click winbar tabs or press `[W]`/`[S]`/`[E]`/`[B]`/`[T]`/`[D]`/`[M]`/`[R]`/`[K]`/`[C]`/`[U]`; `<`/`>` or `]v`/`[v` cycles tabs
 - Control toolbar: a float placed outside the panel edge/top-right (vertical when narrow); single click executes and returns focus; `mode = "winbar"` restores inline controls
-- Breakpoints: `<CR>` jump, `i`/`t` toggle enabled (`t` enable/disable), `d` delete, `e` edit (all fields), `s` condition, `m` logpoint
+- Breakpoints: `<CR>` jump, `t` enable/disable, `d` delete, `e` edit (all fields), `s` condition, `m` logpoint
 - Threads: `<CR>` select frame, `x` exclude caller (js-debug)
 - Scopes: `<CR>` expand/collapse, `s` set value, `y` copy, `w` add watch
 - Watches: `<CR>` refresh/expand, `a`/`i` add, `e` edit, `d` delete, `c` copy

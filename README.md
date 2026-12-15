@@ -219,7 +219,7 @@ require("dap-ui").setup({
 - `:DapCoreUI open scopes|threads|console|breakpoints|watches|exceptions|disasm|memory|modules|repl|sessions`
 - 点击 winbar 标签或按 `[W]`/`[S]`/`[E]`/`[B]`/`[T]`/`[D]`/`[M]`/`[R]`/`[K]`/`[C]`/`[U]` 切换 section；`<`/`>` 或 `]v`/`[v` 切换上一个/下一个
 - 控制工具条：浮窗默认贴面板右侧外沿/右上角（空间不够自动竖排），鼠标单击执行操作且不抢焦点；`mode = "winbar"` 可回到 winbar
-- 断点 section：`<CR>` 跳转、`i`/`t` 启停（`t` 启用/禁用）、`d` 删除、`e` 编辑（所有字段）、`s` 条件、`m` 日志点
+- 断点 section：`<CR>` 跳转、`t` 启用/禁用、`d` 删除、`e` 编辑（所有字段）、`s` 条件、`m` 日志点
 - Threads section：`<CR>` 切帧、`x` 排除调用者（js-debug）
 - Scopes：`<CR>` 展开/收起、`s` 改变量、`y` 复制、`w` 加监视
 - Watches：`<CR>` 刷新/展开、`a`/`i` 添加、`e` 编辑、`d` 删除、`c` 复制

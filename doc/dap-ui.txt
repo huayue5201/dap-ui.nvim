@@ -90,7 +90,7 @@ All actions are subcommands of `:DapCoreUI` (with completion):
 Inside dapview windows: section keys `W S E B T D M U R K C` (Watches,
 Scopes, Exceptions, Breakpoints, Threads, Disassembly, Memory, Modules, REPL,
 Sessions, Console); `]v`/`[v` and `>`/`<` switch sections; `g?` opens help;
-in the breakpoints section `<CR>` jumps, `i`/`t` toggles enabled, `d` deletes,
+in the breakpoints section `<CR>` jumps, `t` toggles enabled, `d` deletes,
 `e` edits all fields, `s` sets a condition, `m` sets a logpoint.
 `q` closes. Section actions: `<CR>` open/toggle, `a` add, `e` edit, `d`
 delete, `i` toggle, `s` set condition, `m` log message, `r` refresh, `c`
