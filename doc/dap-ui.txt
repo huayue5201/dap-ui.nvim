@@ -124,6 +124,11 @@ or prompt = { style = "boxes" } (legacy multi-float form).
   hover           { enabled, on_cursor_hold }
   terminal        { enabled, split, auto_close, keep_focus }
   statusline      { enabled }
+  ui_highlight    true (default) | false
+                    false skips built-in decorative highlights (breakpoint
+                    colors, line/stopped backgrounds, hover type colors,
+                    dapview tab/icon/control colors); explicit `highlights`
+                    overrides still apply.
   panel           { width, height, auto_open, jump_to_frame }
 
 Example `signs` customization:
@@ -183,7 +188,11 @@ Breakpoint/state groups: `DapCoreBreakpointVerified`, `...Pending`,
 `...Rejected`, `...Error`, `...Unsupported`, `...Disabled`, `...Count`,
 `...VText`, `...Kind{Column,Function,Data,Instruction,Exception}`,
 `DapCoreStoppedLine`, `DapCoreBreakpointLine`, `DapCoreUIInline`,
-`DapCoreUIInlineUpdated`.
+`DapCoreUIInlineUpdated`, `DapCoreFunctionHit`.
+
+A hit function breakpoint shows a temporary `ƒ` marker (and `ƒ <name>` at
+end-of-line) on the stopped line; it exists only while stopped, is not stored
+or persisted, and normal breakpoint signs take precedence on the same line.
 
 dapview groups: `DapViewTab`, `DapViewTabSelected`, `DapViewTabFill`,
 `DapViewTabSeparator`, `DapViewTabKey`, `DapViewTabKeySelected`,

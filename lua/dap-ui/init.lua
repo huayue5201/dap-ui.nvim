@@ -40,6 +40,9 @@ local cfg = {
 	hover = { enabled = true, on_cursor_hold = false },
 	terminal = { enabled = true, height = 10, auto_close = true, keep_focus = false },
 	statusline = true,
+	-- UI 美化高亮总开关：true 启用内置配色（断点状态、停住行、图标、标签、hover 类型色等）；
+	-- false 时不定义这些装饰性高亮，UI 退回 Neovim 默认配色（仍保留功能与配置显式覆盖）。
+	ui_highlight = true,
 	-- 排布：dapview（默认，复刻 nvim-dap-view 的单窗口 + winbar 标签页）| panel（旧版紧凑单窗口）
 	layout = "dapview",
 	-- 表单样式：inline（默认，行下单浮窗多字段行）| boxes（旧版每字段一个输入框）
@@ -277,6 +280,7 @@ local function subscribe()
 				stopped.clear()
 				inline.clear()
 				hover.close()
+				M.refresh()
 				if ev == "session.exited" then
 					local code = payload and payload.exit_code
 					util.schedule(function()
@@ -566,6 +570,11 @@ function M.setup(opts)
 	if opts.statusline ~= nil then
 		cfg.statusline = opts.statusline
 	end
+	if opts.ui_highlight ~= nil then
+		cfg.ui_highlight = opts.ui_highlight ~= false
+	elseif type(opts.dapview) == "table" and opts.dapview.ui_highlight ~= nil then
+		cfg.ui_highlight = opts.dapview.ui_highlight ~= false
+	end
 	if opts.inline then
 		for k, v in pairs(opts.inline) do
 			cfg.inline[k] = v
@@ -588,10 +597,17 @@ function M.setup(opts)
 			cfg.prompt[k] = v
 		end
 	end
-	vim.api.nvim_set_hl(0, "DapCoreUIInline", { link = "Comment", default = true })
-	vim.api.nvim_set_hl(0, "DapCoreUIInlineUpdated", { link = "DiagnosticVirtualTextWarn", default = true })
-	signs.setup(cfg.signs)
-	stopped.setup(cfg.stopped)
+	if cfg.ui_highlight ~= false then
+		vim.api.nvim_set_hl(0, "DapCoreUIInline", { link = "Comment", default = true })
+		vim.api.nvim_set_hl(0, "DapCoreUIInlineUpdated", { link = "DiagnosticVirtualTextWarn", default = true })
+	else
+		vim.api.nvim_set_hl(0, "DapCoreUIInline", { link = "Comment", default = true })
+		vim.api.nvim_set_hl(0, "DapCoreUIInlineUpdated", { link = "Comment", default = true })
+	end
+	cfg.stopped.ui_highlight = cfg.ui_highlight
+	signs.setup(vim.tbl_extend("force", { ui_highlight = cfg.ui_highlight }, cfg.signs))
+	stopped.setup(vim.tbl_extend("force", { ui_highlight = cfg.ui_highlight }, cfg.stopped))
+	hover.configure({ ui_highlight = cfg.ui_highlight })
 
 	-- runInTerminal：装了 UI 终端后 initialize 会声明 supportsRunInTerminalRequest
 	local terminal = require("dap-ui.terminal")
@@ -612,6 +628,7 @@ function M.setup(opts)
 		if cfg.layout == "dapview" then
 			local dopts = type(opts.dapview) == "table" and opts.dapview or {}
 			dopts.layout = cfg.layout
+			dopts.ui_highlight = cfg.ui_highlight
 			panel = require("dap-ui.dapview").setup(dopts, cfg.core or core)
 			panel_mod._delegate = panel
 		else

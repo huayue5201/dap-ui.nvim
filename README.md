@@ -194,6 +194,7 @@ require("dap-ui").setup({
   hover = { enabled = true, on_cursor_hold = false },
   terminal = { enabled = true, height = 10, auto_close = true, keep_focus = false },
   statusline = true,
+  ui_highlight = true, -- false：关闭内置装饰性高亮（保留功能与显式 highlights 配置）
   dapview = {
     winbar = {
       show = true,
@@ -211,7 +212,11 @@ require("dap-ui").setup({
 })
 ```
 
-高亮逻辑名：`verified`、`pending`、`rejected`、`error`、`unsupported`、`disabled`、`count`、`vtext`、`line`、`kind_column`、`kind_function`、`kind_data`、`kind_instruction`、`kind_exception`；断点类型图标通过 `signs.icons.kinds = { function = "f", data = "D", ... }` 等配置（或直接改 `dap-ui.render` 的 `M.KIND_SIGN`）。颜色支持主题自适应：默认只设置 `default = true` 的高亮，不覆盖你已有的 `:hi`。dapview 的 `highlights` 会按主题色自动回退，显式 `{link=X}` 若 X 不可见会自动换回退组。
+高亮逻辑名：`verified`、`pending`、`rejected`、`error`、`unsupported`、`disabled`、`count`、`vtext`、`line`、`kind_column`、`kind_function`、`kind_data`、`kind_instruction`、`kind_exception`、`function_hit`；断点类型图标通过 `signs.icons.kinds = { function = "f", data = "D", ... }` 等配置（或直接改 `dap-ui.render` 的 `M.KIND_SIGN`）。颜色支持主题自适应：默认只设置 `default = true` 的高亮，不覆盖你已有的 `:hi`。dapview 的 `highlights` 会按主题色自动回退，显式 `{link=X}` 若 X 不可见会自动换回退组。
+
+`ui_highlight = false` 时不会定义上述默认高亮（断点状态/类型色、断点行背景、停住行背景、hover 类型色、dapview 标签/图标/控制条配色、函数命中 `ƒ` 颜色等），UI 使用 Neovim 默认配色；显式传入的 `highlights` 仍然生效。
+
+函数断点命中时会在停住行贴一个临时的 `ƒ` 标记并在行尾显示 `ƒ <name>`（仅 stopped 期间存在，不写入断点列表、不参与持久化；同一行已有普通断点时保留普通断点符号；继续运行后自动清除）。
 
 ## 面板操作
 

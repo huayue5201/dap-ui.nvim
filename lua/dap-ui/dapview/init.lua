@@ -170,6 +170,8 @@ local cfg = {
 		controls = { enabled = true, position = "right", mode = "float" },
 	},
 	layout = "dapview",
+	-- UI 美化高亮总开关（由 dap-ui.setup 的 ui_highlight 传入）
+	ui_highlight = true,
 	windows = { size = 0.25, position = "below" },
 	icons = DEFAULT_ICONS,
 	keymaps = DEFAULT_KEYMAPS,
@@ -3126,6 +3128,9 @@ function M.setup(opts, core)
 	if opts.layout then
 		cfg.layout = opts.layout
 	end
+	if opts.ui_highlight ~= nil then
+		cfg.ui_highlight = opts.ui_highlight ~= false
+	end
 	if type(opts.dapview) == "table" then
 		deep_merge(cfg, opts.dapview)
 	end
@@ -3148,9 +3153,13 @@ function M.setup(opts, core)
 		deep_merge(cfg.highlights, opts.dapview.highlights)
 	end
 	if vim and vim.api then
-		define_hl(cfg.highlights)
+		local ui_hl = cfg.ui_highlight ~= false
+		local has_explicit = next(cfg.highlights or {}) ~= nil
+		if ui_hl or has_explicit then
+			define_hl(cfg.highlights)
+		end
 		local ok, augroup = pcall(vim.api.nvim_create_augroup, "dap-ui-dapview-highlights", { clear = true })
-		if ok then
+		if ok and ui_hl then
 			vim.api.nvim_create_autocmd("ColorScheme", {
 				group = augroup,
 				callback = function()

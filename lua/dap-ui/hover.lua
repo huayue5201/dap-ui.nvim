@@ -257,7 +257,16 @@ local HL_DEFAULTS = {
 	DapHoverError = { link = "DiagnosticError" },
 }
 
+local ui_highlight = true
+
+function M.configure(o)
+	ui_highlight = not (o and o.ui_highlight == false)
+end
+
 local function define_hl()
+	if ui_highlight == false then
+		return
+	end
 	for name, def in pairs(HL_DEFAULTS) do
 		if vim.fn.hlexists(name) == 0 then
 			vim.api.nvim_set_hl(0, name, { link = def.link, default = true })
@@ -267,6 +276,9 @@ end
 
 --- 按 adapter 给的类型（或值字面量）选高亮组。
 function M.value_hl(t, value)
+	if ui_highlight == false then
+		return nil
+	end
 	local ty = tostring(t or ""):lower()
 	if ty ~= "" then
 		if ty:find("bool", 1, true) then

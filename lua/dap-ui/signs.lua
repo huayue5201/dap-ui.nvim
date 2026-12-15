@@ -41,6 +41,7 @@ local LOGICAL_HL = {
 	kind_data = "DapCoreBreakpointKindData",
 	kind_instruction = "DapCoreBreakpointKindInstruction",
 	kind_exception = "DapCoreBreakpointKindException",
+	function_hit = "DapCoreFunctionHit",
 }
 
 local DEFAULTS = {
@@ -58,6 +59,7 @@ local DEFAULTS = {
 	DapCoreBreakpointKindData = { fg = "#c678dd" },
 	DapCoreBreakpointKindInstruction = { fg = "#d19a66" },
 	DapCoreBreakpointKindException = { fg = "#e5c07b" },
+	DapCoreFunctionHit = { fg = "#61afef", bold = true },
 }
 
 local function normalize_hl_def(def)
@@ -72,9 +74,12 @@ local function normalize_hl_def(def)
 end
 
 local function define_hl(explicit)
-	-- 先铺默认（default=true：用户自己 :hi 定义过的组不覆盖）
-	for group, def in pairs(DEFAULTS) do
-		vim.api.nvim_set_hl(0, group, vim.tbl_extend("force", { default = true }, def))
+	-- ui_highlight=false 时不定义装饰性默认配色，仅保留显式覆盖
+	if opts.ui_highlight ~= false then
+		-- 先铺默认（default=true：用户自己 :hi 定义过的组不覆盖）
+		for group, def in pairs(DEFAULTS) do
+			vim.api.nvim_set_hl(0, group, vim.tbl_extend("force", { default = true }, def))
+		end
 	end
 	-- setup 里显式传的 highlights 强制生效（支持逻辑名或完整组名）
 	for key, def in pairs(explicit or {}) do
@@ -85,6 +90,9 @@ end
 
 local function line_hl_opts()
 	local lh = opts.line_highlight
+	if lh == nil and opts.ui_highlight == false then
+		return nil
+	end
 	if lh == nil or lh == false then
 		return nil
 	end
@@ -168,6 +176,18 @@ function M.position(bufnr, mark)
 	return pos
 end
 
+-- 函数断点本次命中的临时位置（仅 stopped 期间，来自 bp.last_hit；不是持久断点）
+local function function_hit_of(list)
+	for _, bp in ipairs(list or {}) do
+		local lh = bp.last_hit
+		if bp.kind == "function" and type(lh) == "table" and lh.path and lh.line then
+			local name = bp.payload and bp.payload.name or lh.name or "?"
+			return lh.path, lh.line, tostring(name)
+		end
+	end
+	return nil
+end
+
 --- 用 core 的断点列表重绘。
 ---@param list table[] core.snapshot().breakpoints.list
 function M.apply(list)
@@ -178,6 +198,8 @@ function M.apply(list)
 	for _, bp in ipairs(list or {}) do
 		by_id[bp.id] = bp
 	end
+	local hit_path, hit_line, hit_name = function_hit_of(list)
+	local hit_shown = false
 
 	for _, row in ipairs(rows) do
 		local bufnr = buf_for(row.path)
@@ -193,6 +215,10 @@ function M.apply(list)
 				if vt then
 					chunks[#chunks + 1] = { " " .. vt, "DapCoreBreakpointVText" }
 				end
+			end
+			if hit_path == row.path and hit_line == row.line and not hit_shown then
+				hit_shown = true
+				chunks[#chunks + 1] = { "  ƒ " .. hit_name, "DapCoreFunctionHit" }
 			end
 			local virt_text = (#chunks > 0) and chunks or nil
 			local line_hl = M._line_hl or line_hl_opts()
@@ -213,6 +239,23 @@ function M.apply(list)
 				if ok_drift then
 					drift.touch(bufnr)
 				end
+			end
+		end
+	end
+
+	-- 没有普通断点在同一行：单独贴一个临时的 ƒ 命中标记
+	if hit_path and not hit_shown then
+		local bufnr = buf_for(hit_path)
+		if bufnr then
+			local ok = pcall(vim.api.nvim_buf_set_extmark, bufnr, namespace(), hit_line - 1, 0, {
+				sign_text = "ƒ",
+				sign_hl_group = "DapCoreFunctionHit",
+				priority = 60,
+				virt_text = { { "  ƒ " .. hit_name, "DapCoreFunctionHit" } },
+				virt_text_pos = "eol",
+			})
+			if ok then
+				tracked[bufnr] = true
 			end
 		end
 	end

@@ -194,6 +194,7 @@ require("dap-ui").setup({
   hover = { enabled = true, on_cursor_hold = false },
   terminal = { enabled = true, height = 10, auto_close = true, keep_focus = false },
   statusline = true,
+  ui_highlight = true, -- false: disable built-in decorative highlights (features and explicit highlights stay)
   dapview = {
     winbar = {
       show = true,
@@ -213,7 +214,11 @@ require("dap-ui").setup({
 
 Breakpoint kind icons are shown by default in lists and the sign column (line `●`, column `▏`, function `ƒ`, data `◈`, hardware/instruction `◆`, exception `!`). Override sign-column icons with `signs.icons.kinds = { function = "f", ... }` or dapview list icons with `dapview.icons.kinds = { ... }`.
 
-Highlight logical names: `verified`, `pending`, `rejected`, `error`, `unsupported`, `disabled`, `count`, `vtext`, `line`, `kind_column`, `kind_function`, `kind_data`, `kind_instruction`, `kind_exception`. Colors are theme-aware: defaults are only set with `default = true` and never override your existing `:hi`. dapview highlights automatically fall back to visible theme groups; an explicit `{link=X}` pointing at an invisible group falls back too.
+Highlight logical names: `verified`, `pending`, `rejected`, `error`, `unsupported`, `disabled`, `count`, `vtext`, `line`, `kind_column`, `kind_function`, `kind_data`, `kind_instruction`, `kind_exception`, `function_hit`. Colors are theme-aware: defaults are only set with `default = true` and never override your existing `:hi`. dapview highlights automatically fall back to visible theme groups; an explicit `{link=X}` pointing at an invisible group falls back too.
+
+With `ui_highlight = false`, none of the built-in decorative highlights are defined (breakpoint status/kind colors, breakpoint line background, stopped-line background, hover type colors, dapview tab/icon/control colors, function-hit `ƒ` color, etc.) and the UI falls back to Neovim's default colors; explicit `highlights` still apply.
+
+When a function breakpoint is hit, a temporary `ƒ` marker is shown on the stopped line with `ƒ <name>` at end-of-line. It only exists while stopped, is never stored in the breakpoint list or persisted, yields to a normal breakpoint sign on the same line, and disappears on continue.
 
 ## Panel usage
 

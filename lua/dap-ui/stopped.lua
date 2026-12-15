@@ -17,6 +17,9 @@ local opts = {}
 
 function M.setup(o)
 	opts = o or {}
+	if opts.ui_highlight == false and opts.highlight == nil then
+		opts.highlight = false
+	end
 	local group = opts.hl_group or "DapCoreStoppedLine"
 	local hl = opts.highlight
 	if type(hl) == "string" then
@@ -27,7 +30,7 @@ function M.setup(o)
 	end
 	if hl ~= nil then
 		vim.api.nvim_set_hl(0, group, hl)
-	else
+	elseif opts.ui_highlight ~= false then
 		-- 未显式配置颜色时保留用户自己 :hi 的定义
 		vim.api.nvim_set_hl(0, group, { bg = "#3a3f4b", default = true })
 	end
@@ -69,13 +72,21 @@ end
 
 ---@param frame { path:string?, line:integer?, source:table? }
 ---@param opts { jump:boolean? }
-function M.show(frame, opts)
+function M.show(frame, show_opts)
 	-- 事件是从 socket 回调里来的（fast event context），里面不能调 vim.fn.*
 	if vim.in_fast_event() then
 		util.schedule(function()
-			M.show(frame, opts)
+			M.show(frame, show_opts)
 		end)
 		return
+	end
+	show_opts = show_opts or {}
+	local o = {}
+	for k, v in pairs(opts) do
+		o[k] = v
+	end
+	for k, v in pairs(show_opts) do
+		o[k] = v
 	end
 	M.clear()
 	local row = render.stopped_row(frame)
@@ -96,14 +107,18 @@ function M.show(frame, opts)
 	end
 	local last = vim.api.nvim_buf_line_count(bufnr)
 	local lnum = math.max(1, math.min(row.line, last))
-	local group = opts.hl_group or row.hl
-	pcall(vim.api.nvim_buf_set_extmark, bufnr, namespace(), lnum - 1, 0, {
-		line_hl_group = group,
-		priority = tonumber(opts.priority) or 200,
-	})
+	local group = o.hl_group or row.hl
+	if o.highlight == false or (o.highlight == nil and o.ui_highlight == false) then
+		group = nil
+	end
+	local mark = { priority = tonumber(o.priority) or 200 }
+	if group then
+		mark.line_hl_group = group
+	end
+	pcall(vim.api.nvim_buf_set_extmark, bufnr, namespace(), lnum - 1, 0, mark)
 	current = { bufnr = bufnr, path = row.path, line = lnum }
 
-	if opts and opts.jump then
+	if o.jump then
 		M.jump_to(bufnr, lnum)
 	end
 end
