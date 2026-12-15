@@ -306,7 +306,7 @@ adapter 那边收到的仍是 `supportsRunInTerminalRequest = false`（debugpy �
 5. ~~停住行高亮（stopped → query stack_trace → extmark）~~（已完成；跳转可选）
 6. ~~stopped 面板（线程 → 栈帧 → 作用域 → 变量，单窗口 + winbar section）~~（已完成：`lua/dap-ui/panel/{init,model,view,tree}.lua`）
 7a. ~~hover 求值（光标词/选区 → evaluate → 浮窗）~~（已完成：`lua/dap-ui/hover.lua`）
-7b. ~~行内值（当前帧 Locals 贴到声明行，resume 清空）~~（已完成：`lua/dap-ui/inline.lua`）
+7b. ~~行内值（treesitter locals 查询定位全部变量定义处，inlay hint 方式贴当前值，resume 清空）~~（已完成：`lua/dap-ui/inline.lua`）
 7c. ~~输出 section（session.output 分流 + REPL evaluate）~~（已完成：`panel/model.lua` 的 console、`panel/init.lua` 的 `repl/prompt_repl`）
 7d. ~~查询入口（异常详情 / 跳转目标 / 补全 / 反汇编 / 读内存 / 数据断点）~~（已完成：`panel/init.lua` 的 `exception_info/goto_targets/completions/disassemble/read_memory/data_breakpoint`，结果落 console section）
 7. ~~breakpoints 列表 section（含 condition/hit/log 标记，`<CR>` toggle）~~（已完成）

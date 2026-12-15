@@ -81,25 +81,44 @@ vim.wait(3000, function()
 end, 50)
 check(panel.is_open(), "面板自动打开")
 
--- 行内值：a = 1 / b = 2 贴在第一次出现的行尾
-vim.wait(3000, function()
-	return vim.api.nvim_get_namespaces()["dap-ui-inline"] ~= nil
-end, 50)
-local ns = vim.api.nvim_get_namespaces()["dap-ui-inline"]
+-- 行内值：定义处的 inlay hint，a=1 / b=2（treesitter locals 模式贴为 " 1" / " 2"）
+local ns = vim.api.nvim_create_namespace("dap-ui-inline")
 local bufnr = vim.fn.bufnr(file)
-local marks = ns and vim.api.nvim_buf_get_extmarks(bufnr, ns, 0, -1, { details = true }) or {}
+local function inline_marks()
+	local out = {}
+	for _, m in ipairs(vim.api.nvim_buf_get_extmarks(bufnr, ns, 0, -1, { details = true })) do
+		local vt = m[4] and m[4].virt_text
+		if vt then
+			local parts = {}
+			for _, chunk in ipairs(vt) do
+				parts[#parts + 1] = chunk[1]
+			end
+			out[#out + 1] = { row = m[2] + 1, text = table.concat(parts) }
+		end
+	end
+	return out
+end
+vim.wait(3000, function()
+	return #inline_marks() > 0
+end, 50)
 local inline = {}
-for _, m in ipairs(marks) do
-	local vt = m[4] and m[4].virt_text
-	if vt then
-		for _, chunk in ipairs(vt) do
-			inline[#inline + 1] = chunk[1]
+for _, m in ipairs(inline_marks()) do
+	inline[#inline + 1] = m.row .. ":" .. m.text
+end
+local joined = table.concat(inline, " | ")
+local has_a, has_b = false, false
+for _, m in ipairs(inline_marks()) do
+	if m.row == 1 then
+		if m.text:find("1", 1, true) then
+			has_a = true
+		end
+		if m.text:find("2", 1, true) then
+			has_b = true
 		end
 	end
 end
-local joined = table.concat(inline, " ")
-check(joined:find("a = 1", 1, true) ~= nil, "行内值 a = 1", joined)
-check(joined:find("b = 2", 1, true) ~= nil, "行内值 b = 2", joined)
+check(has_a, "驻留行定义处展示 a 的值 1", joined)
+check(has_b, "驻留行定义处展示 b 的值 2", joined)
 
 -- watch：停在 a/b 可用的帧上，自动求值
 core.apply({ type = "watch.add", expression = "a + b" })

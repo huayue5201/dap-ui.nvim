@@ -30,7 +30,14 @@ local cfg = {
 	core = nil,
 	signs = { enabled = true, load_buffers = false },
 	stopped = { enabled = true, jump = true },
-	inline = { enabled = true, scope = "loc", max = 20, count = 100 },
+	inline = {
+		enabled = true,
+		scope = "all",
+		position = "inline",
+		max = 50,
+		count = 100,
+		max_len = 60,
+	},
 	hover = { enabled = true, on_cursor_hold = false },
 	terminal = { enabled = true, height = 10, auto_close = true, keep_focus = false },
 	statusline = true,
@@ -216,6 +223,7 @@ local function subscribe()
 		end
 	end)
 	on("session.running", function(payload)
+		inline.reset_history()
 		util.schedule(function()
 			vim.notify("dap: debug session started", vim.log.levels.INFO)
 		end)
@@ -518,6 +526,7 @@ function M.setup(opts)
 		end
 	end
 	vim.api.nvim_set_hl(0, "DapCoreUIInline", { link = "Comment", default = true })
+	vim.api.nvim_set_hl(0, "DapCoreUIInlineUpdated", { link = "DiagnosticVirtualTextWarn", default = true })
 	signs.setup(cfg.signs)
 	stopped.setup(cfg.stopped)
 

@@ -4,7 +4,8 @@
 
 - 复刻 nvim-dap-view 的单窗口 + winbar 标签页布局（`layout = "dapview"`，默认）：
   Watches / Scopes / Exceptions / Breakpoints / Threads / REPL / Sessions / Console，支持鼠标点击标签与控制按钮
-- 断点 sign（状态与断点类型分色、整行高亮、行尾条件/命中/日志摘要、命中次数）、停住行高亮、行内值（inline values）
+- 断点 sign（状态与断点类型分色、整行高亮、行尾条件/命中/日志摘要、命中次数）、停住行高亮、行内值（inline values，
+  基于 treesitter locals 查询在变量定义/参数处按 inlay hint 方式贴出当前值，值变化时高亮；无 locals 查询时回退到首次出现行尾）
 - hover 求值（`K` 第二次进入浮窗、`<CR>` 展开子变量）、REPL buffer（历史/补全/持久）、监视表达式、
   反汇编/内存 section、异常断点与断点编辑表单、异常/跳转/补全/读内存入口、集成终端输出、流窗口、日志窗口、状态栏片段
 - 命令 `:DapCoreUI ...` 覆盖全部功能（表单/控制/断点管理），用户只需映射按键
@@ -74,7 +75,7 @@ require("dap-ui").setup({
     vtext = { cond_prefix = "cond: ", hit_prefix = "hit: ", log_prefix = "log: " },
   },
   stopped = { enabled = true, jump = false, hl_group = "DapCoreStoppedLine", highlight = { bg = "#4C4C19" }, priority = 200 },
-  inline = { enabled = true, scope = "loc", max = 20, count = 100 },
+  inline = { enabled = true, scope = "all", position = "inline", max = 50, count = 100, max_len = 60 },
   hover = { enabled = true, on_cursor_hold = false },
   terminal = { enabled = true, height = 10, split = "botright", auto_close = true, keep_focus = false },
   statusline = true,
