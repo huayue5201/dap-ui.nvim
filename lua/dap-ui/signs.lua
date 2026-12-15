@@ -190,6 +190,33 @@ end
 
 --- 用 core 的断点列表重绘。
 ---@param list table[] core.snapshot().breakpoints.list
+-- 行尾虚拟文本（条件/日志/命中次数等）需要带上断点行高亮的背景色：
+-- 否则 eol virt_text 的 hl 组没有 bg，Neovim 会用 Normal 背景在整行高亮里
+-- 挖出一块缺口（看起来像高亮在虚拟文本处被截断）。
+local text_hl_cache = {}
+local function line_text_hl(base_hl, line_hl_group)
+	if not line_hl_group then
+		return base_hl
+	end
+	local lh = vim.api.nvim_get_hl(0, { name = line_hl_group, link = false })
+	local bg = lh and lh.bg
+	if not bg then
+		return base_hl
+	end
+	local key = base_hl .. "@" .. string.format("%06x", bg)
+	if not text_hl_cache[key] then
+		local resolved = vim.api.nvim_get_hl(0, { name = base_hl, link = false }) or {}
+		local def = {}
+		for k, v in pairs(resolved) do
+			def[k] = v
+		end
+		def.bg = bg
+		vim.api.nvim_set_hl(0, key, def)
+		text_hl_cache[key] = key
+	end
+	return key
+end
+
 function M.apply(list)
 	M.clear()
 	local rows = render.breakpoint_rows(list)
@@ -204,24 +231,25 @@ function M.apply(list)
 	for _, row in ipairs(rows) do
 		local bufnr = buf_for(row.path)
 		if bufnr then
+			local line_hl = M._line_hl or line_hl_opts()
+			local line_hl_group = line_hl and line_hl.hl or nil
 			local chunks = {}
 			local label = render.count_label(row)
 			if label then
-				chunks[#chunks + 1] = { label, "DapCoreBreakpointCount" }
+				chunks[#chunks + 1] = { label, line_text_hl("DapCoreBreakpointCount", line_hl_group) }
 			end
 			for _, id in ipairs(row.ids or {}) do
 				local bp = by_id[id]
 				local vt = bp and render.breakpoint_vtext(bp)
 				if vt then
-					chunks[#chunks + 1] = { " " .. vt, "DapCoreBreakpointVText" }
+					chunks[#chunks + 1] = { " " .. vt, line_text_hl("DapCoreBreakpointVText", line_hl_group) }
 				end
 			end
 			if hit_path == row.path and hit_line == row.line and not hit_shown then
 				hit_shown = true
-				chunks[#chunks + 1] = { "  ƒ " .. hit_name, "DapCoreFunctionHit" }
+				chunks[#chunks + 1] = { "  ƒ " .. hit_name, line_text_hl("DapCoreFunctionHit", line_hl_group) }
 			end
 			local virt_text = (#chunks > 0) and chunks or nil
-			local line_hl = M._line_hl or line_hl_opts()
 			local ok, mark = pcall(vim.api.nvim_buf_set_extmark, bufnr, namespace(), row.line - 1, 0, {
 				sign_text = row.text,
 				sign_hl_group = row.hl,
@@ -236,18 +264,11 @@ function M.apply(list)
 				-- 行高亮单独用一条只负责 line_hl_group 的 extmark：
 				-- 和 sign_text/virt_text 混在同一条 extmark 时，eol 虚拟文本会让 hl_eol 失效（高亮在行尾被截断）。
 				if line_hl and line_hl.hl then
-					pcall(
-						vim.api.nvim_buf_set_extmark,
-						bufnr,
-						namespace(),
-						row.line - 1,
-						0,
-						{
-							line_hl_group = line_hl.hl,
-							hl_eol = true,
-							priority = tonumber(line_hl.priority) or 10,
-						}
-					)
+					pcall(vim.api.nvim_buf_set_extmark, bufnr, namespace(), row.line - 1, 0, {
+						line_hl_group = line_hl.hl,
+						hl_eol = true,
+						priority = tonumber(line_hl.priority) or 10,
+					})
 				end
 				hl[row.hl] = true
 				local ok_drift, drift = pcall(require, "dap-ui.drift")
