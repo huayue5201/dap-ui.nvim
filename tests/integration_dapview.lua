@@ -189,6 +189,28 @@ check(dv.section() == "breakpoints", "按 B 切到 breakpoints")
 local bp_text = text()
 check(bp_text:find("%.py:2") ~= nil, "断点行是 path:line", bp_text)
 check(bp_text:find("return a + b", 1, true) ~= nil, "断点行带源码")
+-- 在断点 section 按 t 启停断点
+local bp_line
+for i, l in ipairs(lines()) do
+	if l:find("%.py:2") then
+		bp_line = i
+	end
+end
+if bp_line then
+	vim.api.nvim_win_set_cursor(win, { bp_line, 0 })
+	vim.api.nvim_feedkeys("t", "x", false)
+	local disabled = vim.wait(3000, function()
+		local list = core.snapshot().breakpoints.list
+		return list[1] and list[1].enabled == false
+	end, 20)
+	check(disabled, "按 t 禁用断点")
+	vim.api.nvim_feedkeys("t", "x", false)
+	local enabled = vim.wait(3000, function()
+		local list = core.snapshot().breakpoints.list
+		return list[1] and list[1].enabled == true
+	end, 20)
+	check(enabled, "再按 t 启用断点")
+end
 
 -- 异常 section：filter 列表（debugpy 会提供 filters）
 vim.api.nvim_feedkeys("E", "x", false)

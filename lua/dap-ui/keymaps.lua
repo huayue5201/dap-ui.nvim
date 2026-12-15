@@ -202,6 +202,7 @@ M.defaults = {
 	["<leader>di"] = { action = "step_into", desc = "dap: step into" },
 	["<leader>do"] = { action = "step_out", desc = "dap: step out" },
 	["<leader>db"] = { action = "toggle_breakpoint", desc = "dap: toggle breakpoint" },
+	["<leader>dt"] = { action = "toggle_breakpoint_enabled", desc = "dap: toggle breakpoint enabled" },
 	["<leader>dB"] = { action = "breakpoint_menu", desc = "dap: breakpoint type menu" },
 	["<leader>dc"] = { action = "run_to_cursor", desc = "dap: run to cursor" },
 	["<leader>du"] = { action = "toggle_panel", desc = "dap: toggle panel" },

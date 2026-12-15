@@ -26,6 +26,14 @@ describe("dapview", function()
 		assert_eq("C", list[#list].keymap)
 	end)
 
+	it("breakpoints section 默认键位包含启停断点 t", function()
+		reset_cfg()
+		local bp_keys = dv.cfg.keymaps.breakpoints
+		assert_eq("t", bp_keys.toggle_breakpoint_enabled)
+		assert_eq("i", bp_keys.toggle_breakpoint)
+		assert_eq("d", bp_keys.delete_breakpoint)
+	end)
+
 	it("winbar 右侧显示状态文字", function()
 		dv.cfg.winbar.sections = { "watches", "scopes" }
 		dv.cfg.winbar.controls = { enabled = false, position = "right" }
