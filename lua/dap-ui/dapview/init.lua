@@ -99,7 +99,7 @@ local cfg = {
 		sections = { "watches", "scopes", "exceptions", "breakpoints", "threads", "repl", "sessions", "console" },
 		default_section = "watches",
 		show_keymap_hints = true,
-		separators = nil,
+		separators = { " ", " " },
 		base_sections = DEFAULT_SECTIONS,
 		controls = { enabled = true, position = "right" },
 	},
@@ -893,9 +893,9 @@ function M.winbar_string(current, status)
 	local function controls_str()
 		local out = {}
 		for i, item in ipairs(control_items()) do
-			out[#out + 1] = clickable(winbar_hl(item.icon, item.hl), "dap-ui.dapview", "_on_control", i)
+			out[#out + 1] = winbar_hl(clickable(item.icon, "dap-ui.dapview", "_on_control", i), item.hl)
 		end
-		return table.concat(out, " ")
+		return "  " .. table.concat(out, "  ") .. "  "
 	end
 	if controls_left then
 		parts[#parts + 1] = controls_str() .. "%="
@@ -930,7 +930,7 @@ function M.winbar_string(current, status)
 			right[#right + 1] = status_str
 		end
 		right[#right + 1] = controls_str()
-		parts[#parts + 1] = "%=" .. table.concat(right, " ")
+		parts[#parts + 1] = "%=" .. table.concat(right, " ") .. " "
 	elseif status_str ~= "" then
 		parts[#parts + 1] = status_str
 	end
@@ -966,6 +966,11 @@ function M.refresh_winbar()
 	else
 		vim.wo[state.win].winbar = ""
 	end
+end
+
+-- 统一走 dap-ui.apply：失败会 notify 错误 + 下一步提示（原则 9：帮用户识别/诊断/恢复）。
+local function apply_intent(intent)
+	return require("dap-ui").apply(intent)
 end
 
 --- winbar 点击处理（由 click 区域调用）。
@@ -1009,11 +1014,6 @@ end
 ------------------------------------------------------------------
 -- 事件与动作
 ------------------------------------------------------------------
-
--- 统一走 dap-ui.apply：失败会 notify 错误 + 下一步提示（原则 9：帮用户识别/诊断/恢复）。
-local function apply_intent(intent)
-	return require("dap-ui").apply(intent)
-end
 
 local function save_cursor()
 	if not (state.open and state.win and vim.api.nvim_win_is_valid(state.win)) then
@@ -2250,9 +2250,6 @@ function M.setup(opts, core)
 	end
 	if opts.keymaps then
 		deep_merge(cfg.keymaps, opts.keymaps)
-	end
-	if cfg.winbar.separators == nil then
-		cfg.winbar.separators = nil
 	end
 	return M
 end
