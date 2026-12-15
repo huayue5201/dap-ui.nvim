@@ -901,13 +901,17 @@ local function render_breakpoints()
 	for _, bp in ipairs(list) do
 		bps[#bps + 1] = bp
 	end
+	local function pad(v)
+		local n = tonumber(v)
+		return n and string.format("%09d", n) or tostring(v or "")
+	end
 	local function sort_key(bp)
 		local p = bp.payload or {}
 		local src = p.source or {}
 		if src.path and p.line then
-			return "0:" .. tostring(src.path) .. ":" .. string.format("%09d", p.line) .. ":" .. tostring(p.column or 0)
+			return "0:" .. tostring(src.path) .. ":" .. pad(p.line) .. ":" .. pad(p.column or 0)
 		end
-		return "1:" .. tostring(bp.kind) .. ":" .. string.format("%09d", bp.id or 0)
+		return "1:" .. tostring(bp.kind) .. ":" .. pad(bp.id)
 	end
 	table.sort(bps, function(a, b)
 		return sort_key(a) < sort_key(b)
