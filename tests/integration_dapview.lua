@@ -90,6 +90,12 @@ check(cwin and vim.api.nvim_win_is_valid(cwin), "控制按钮显示在独立浮�
 if cwin and vim.api.nvim_win_is_valid(cwin) then
 	local cc = vim.api.nvim_win_get_config(cwin)
 	check(cc.relative == "editor", "控制浮窗用相对编辑器的坐标", tostring(cc.relative))
+	local prow, pcol = unpack(vim.api.nvim_win_get_position(win))
+	local outside = (cc.row + cc.height <= prow)
+		or (cc.row >= prow + vim.api.nvim_win_get_height(win))
+		or (cc.col + cc.width <= pcol)
+		or (cc.col >= pcol + vim.api.nvim_win_get_width(win))
+	check(outside, "控制浮窗在面板窗口外侧、紧挨边框", vim.inspect({ cc = cc, prow = prow, pcol = pcol }))
 	local clines = vim.api.nvim_buf_get_lines(dv.controls_bufnr and dv.controls_bufnr() or 0, 0, -1, false)
 	check(#clines >= 1, "控制浮窗有内容")
 	check(winbar:find("_on_control", 1, true) == nil, "float 模式下 winbar 不再重复渲染控制按钮")

@@ -1,8 +1,8 @@
 -- dap-ui/dapview/controls.lua
 -- 调试控制按钮的浮动工具条：
---   * 面板是垂直 split 且右侧有空间 -> 贴在面板右侧外沿（横排）
---   * 面板占满宽度（默认 below）     -> 贴面板右上角（覆盖第 1 行右侧空白），横排
---   * 面板宽度不够横排               -> 沿右内沿竖排
+--   * 放在面板窗口外面，紧挨面板边框：右外侧 -> 左外侧 -> 上外侧 -> 下外侧
+--   * 四周都没空间（例如面板占满编辑器）才退回面板内右上角
+--   * 面板宽度不够横排 -> 沿右内沿竖排
 -- 浮窗不占布局空间、不抢焦点（点击动作后回到原窗口）。
 -- 只做窗口/渲染/点击命中，动作回调由 dapview 注入。
 
@@ -72,18 +72,33 @@ function M.layout(editor_w, editor_h, panel_w, panel_h, count)
 	}
 end
 
---- 纯函数：算浮窗相对编辑器的位置（优先面板右侧外部，否则面板内右上角）。
+--- 纯函数：算浮窗相对编辑器的位置。
+--- 优先放到面板窗口外、紧挨面板边框：右侧 -> 左侧 -> 上方 -> 下方 -> 面板内右上角。
 function M.place(editor_w, editor_h, panel_row, panel_col, panel_w, panel_h, shape)
-	local right_space = (editor_w or panel_col + panel_w) - (panel_col + panel_w)
-	if right_space >= shape.width then
+	local ew = editor_w or (panel_col + panel_w)
+	local eh = editor_h or (panel_row + panel_h)
+	local w, h = shape.width, shape.height
+	local right_space = ew - (panel_col + panel_w)
+	local right_col = panel_col + panel_w - w
+	if right_col < 0 then
+		right_col = 0
+	end
+	if right_space >= w then
 		return panel_row, panel_col + panel_w
 	end
-	local row = panel_row
-	local col = panel_col + panel_w - shape.width
-	if col < panel_col then
-		col = panel_col
+	if panel_col >= w then
+		return panel_row, panel_col - w
 	end
-	return row, col
+	if panel_row - h >= 0 then
+		return panel_row - h, right_col
+	end
+	if panel_row + panel_h + h <= eh then
+		return panel_row + panel_h, right_col
+	end
+	if right_col < panel_col then
+		right_col = panel_col
+	end
+	return panel_row, right_col
 end
 
 function M.set_handler(fn)
