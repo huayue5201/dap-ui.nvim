@@ -320,6 +320,9 @@ local function render_float(st)
 		return
 	end
 	local lines, rows = build_float_lines(st)
+	pcall(function()
+		vim.bo[st.buf].modifiable = true
+	end)
 	vim.api.nvim_buf_set_lines(st.buf, 0, -1, false, lines)
 	st.rows = rows
 	pcall(vim.bo[st.buf].modifiable, false)
