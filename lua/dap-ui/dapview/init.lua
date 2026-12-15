@@ -1977,6 +1977,9 @@ local function show_help()
 	end
 	local lines = M.help_lines()
 	local buf = vim.api.nvim_create_buf(false, true)
+	vim.bo[buf].buftype = "nofile"
+	vim.bo[buf].bufhidden = "wipe"
+	vim.bo[buf].swapfile = false
 	vim.api.nvim_buf_set_lines(buf, 0, -1, false, lines)
 	vim.bo[buf].modifiable = false
 	local width = 60
@@ -1998,13 +2001,23 @@ local function show_help()
 		title = " dap-view help ",
 		title_pos = "center",
 	})
+	vim.wo[win].wrap = false
+	vim.wo[win].number = false
+	vim.wo[win].relativenumber = false
+	vim.wo[win].signcolumn = "no"
+	vim.wo[win].foldcolumn = "0"
+	vim.wo[win].cursorline = true
 	local function close()
-		pcall(vim.api.nvim_win_close, win, true)
+		if vim.api.nvim_win_is_valid(win) then
+			pcall(vim.api.nvim_win_close, win, true)
+		end
+		if w and vim.api.nvim_win_is_valid(w) then
+			pcall(vim.api.nvim_set_current_win, w)
+		end
 	end
 	vim.keymap.set("n", "q", close, { buffer = buf, desc = "Close help" })
 	vim.keymap.set("n", "<Esc>", close, { buffer = buf, desc = "Close help" })
 	vim.keymap.set("n", "g?", close, { buffer = buf, desc = "Close help" })
-	pcall(vim.api.nvim_set_current_win, w)
 end
 
 function M.help()
