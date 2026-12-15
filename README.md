@@ -10,7 +10,7 @@
 
 - **dapview 布局（默认）**：复刻 nvim-dap-view 风格的单窗口 + winbar 标签页；支持鼠标点击和标签快捷键；顶部工具栏浮窗（继续/单步/停止，可配置位置/竖排/winbar 模式）。
 - **section**：Watches / Scopes / Exceptions / Breakpoints / Threads / Disassembly / Memory / REPL / Sessions / Console / Modules，可通过 `register_section` 扩展。
-- **断点 UI**：符号/按类型图标、状态色、行尾条件/命中/日志/命中次数、跨文件 `]B`/`[B`、条件/列/函数/数据/硬件/异常断点表单、按项目持久化（默认由 core 开启）、按类型自动高亮。
+- **断点 UI**：`<leader>db` 一键切换普通断点，`<leader>dB` 在光标行下方弹出断点类型菜单（普通/条件日志/列/函数/数据/硬件/异常），选定后在行下单个浮窗内逐行填写字段（Tab 切字段、`<C-s>`/`<CR>` 提交、`<Esc>` 取消、Up/Down 历史、LSP 补全）；符号/按类型图标、状态色、行尾条件/命中/日志/命中次数、跨文件 `]B`/`[B`、条件/列/函数/数据/硬件/异常断点表单、按项目持久化（默认由 core 开启）、按类型自动高亮。
 - **求值与 hover**：`<leader>dve` / `K` 在源码处求值并弹窗；第二次 `K` 聚焦浮窗，树可展开（`<CR>`），`q`/`Esc` 关闭；悬停/行内值随状态自动清理。
 - **行内值**：停住时用 treesitter 把当前帧作用域内的变量值贴到定义处（Rust/Go/Python 等），支持 `position = "eol"`。
 - **监视 / REPL / 输出**：监视表达式按选中帧求值并可展开；REPL 是 buffer 内可交互的 `dap> ` 提示符（历史/补全）；Console 可按 `/` 过滤。
@@ -73,6 +73,7 @@ dap.setup({})
 local map = vim.keymap.set
 map("n", "<leader>dr", "<cmd>DapCoreUI continue<CR>", { desc = "DAP continue" })
 map("n", "<leader>db", "<cmd>DapCoreUI toggle-breakpoint<CR>", { desc = "DAP toggle breakpoint" })
+map("n", "<leader>dB", "<cmd>DapCoreUI breakpoint-menu<CR>", { desc = "DAP breakpoint type menu" })
 map("n", "<leader>dn", "<cmd>DapCoreUI step-over<CR>", { desc = "DAP step over" })
 map("n", "<leader>di", "<cmd>DapCoreUI step-into<CR>", { desc = "DAP step into" })
 map("n", "<leader>do", "<cmd>DapCoreUI step-out<CR>", { desc = "DAP step out" })
@@ -108,7 +109,7 @@ require("dap-ui.keymaps").apply({
 | `pause` / `stop` / `terminate` / `restart` | 暂停 / 停止 / 终止 / 重启 |
 | `step-over` / `step-into` / `step-out` / `step-back` / `run-to-cursor` / `goto-line` | 单步 / 运行到光标 / 跳转请求 |
 | `panel`（别名 `open` / `close` / `toggle`） | 开关 dapview 面板 |
-| `toggle-breakpoint` / `breakpoint <kind>` / `breakpoint list` / `breakpoint clear` | 断点操作；`breakpoint` 支持：`conditional`、`column`、`column-options`、`function`、`data`、`hardware`、`exception` |
+| `toggle-breakpoint` / `breakpoint-menu` / `breakpoint <kind>` / `breakpoint list` / `breakpoint clear` | 断点操作；`breakpoint-menu` 打开行下类型菜单；`breakpoint` 支持：`conditional`、`column`、`column-options`、`function`、`data`、`hardware`、`exception` |
 | `breakpoint`（无参数） | 在光标处用默认/候选类型切换断点 |
 | `delete-breakpoint` / `toggle-breakpoint-enabled` / `select-delete` | 删除光标处断点 / 启停 / 选择删除 |
 | `next-breakpoint` / `prev-breakpoint` | 跨文件跳转到下一个/上一个断点（沿用 `]B`/`[B`） |
@@ -211,7 +212,7 @@ require("dap-ui").setup({
 - Watches：`<CR>` 刷新/展开、`a`/`i` 添加、`e` 编辑、`d` 删除、`c` 复制
 - Exceptions：`<CR>` 切换、`s` 条件、`x` 清条件
 - Breakpoints 分组显示（按文件），行尾显示 condition / hit / log / ×命中次数
-- Repo：`dap-ui.prompt` 多字段浮窗表单（Tab 切字段、Up/Down 历史、`<C-s>` 提交、`<Esc>` 取消、LSP 补全）
+- Form：`dap-ui.prompt_lines` 行下单浮窗多字段行表单（Tab 切字段、Up/Down 历史、`<C-s>`/`<CR>` 提交、`<Esc>` 取消、LSP 补全，光标移离锚点行自动关闭）；`dap-ui.breakpoint_menu` 行下断点类型菜单；旧的 `dap-ui.prompt._open` 多浮窗表单保留给非断点表单
 
 ## 扩展点
 

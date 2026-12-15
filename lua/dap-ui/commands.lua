@@ -37,6 +37,7 @@ local function cur_line()
 end
 
 local function prompt(opts)
+	opts.anchor = opts.anchor or "line"
 	require("dap-ui.prompt").open(opts)
 end
 
@@ -288,6 +289,18 @@ end
 
 function M.exception_breakpoint()
 	return ui().exceptions()
+end
+
+--- Inline breakpoint type picker anchored below the current line.
+function M.breakpoint_menu(opts)
+	local path = buf_path()
+	local line = cur_line()
+	local existing = path ~= "" and source_bp_at(path, line) or nil
+	require("dap-ui.breakpoint_menu").open(vim.tbl_extend("force", {
+		file = path,
+		line = line,
+		existing_bp = existing,
+	}, opts or {}))
 end
 
 function M.delete_at_cursor()
@@ -740,6 +753,9 @@ function M.dispatch(fargs, raw)
 		["toggle-breakpoint"] = function()
 			require("dap-ui.keymaps").actions.toggle_breakpoint()
 		end,
+		["breakpoint-menu"] = function()
+			M.breakpoint_menu()
+		end,
 	}
 	if direct[sub] then
 		direct[sub]()
@@ -876,6 +892,7 @@ local COMPLETIONS = {
 	"frame",
 	"toggle-breakpoint",
 	"breakpoint",
+	"breakpoint-menu",
 }
 
 function M.subcommands()

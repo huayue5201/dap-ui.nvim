@@ -48,6 +48,9 @@ M.actions = {
 		local _, err = core().apply({ type = "breakpoint.toggle_at", anchor = { path = name, line = line } })
 		return notify_err(err)
 	end,
+	breakpoint_menu = function()
+		return require("dap-ui.commands").breakpoint_menu()
+	end,
 	step_over = function()
 		local _, err = core().apply({ type = "session.step", kind = "next" })
 		return notify_err(err)
@@ -199,6 +202,7 @@ M.defaults = {
 	["<leader>di"] = { action = "step_into", desc = "dap: step into" },
 	["<leader>do"] = { action = "step_out", desc = "dap: step out" },
 	["<leader>db"] = { action = "toggle_breakpoint", desc = "dap: toggle breakpoint" },
+	["<leader>dB"] = { action = "breakpoint_menu", desc = "dap: breakpoint type menu" },
 	["<leader>dc"] = { action = "run_to_cursor", desc = "dap: run to cursor" },
 	["<leader>du"] = { action = "toggle_panel", desc = "dap: toggle panel" },
 	["<leader>d?"] = { action = "help", desc = "dap: help" },

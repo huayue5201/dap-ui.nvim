@@ -45,7 +45,14 @@ vim.fn.writefile({
 core.setup()
 ui.setup({ layout = "dapview" })
 ui.enable()
-ui.keymaps()
+ui.keymaps({
+	defaults = false,
+	mappings = {
+		["<F9>"] = "toggle_breakpoint",
+		["<F5>"] = "continue_or_launch",
+		["<F10>"] = "step_over",
+	},
+})
 pytools.setup({ python = vim.fn.exepath("python3") })
 
 vim.cmd("edit " .. vim.fn.fnameescape(file))

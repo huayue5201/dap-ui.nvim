@@ -59,7 +59,8 @@ All actions are subcommands of `:DapCoreUI` (with completion):
     breakpoint [line]            Toggle source breakpoint at cursor/line
     column [line]                Toggle column breakpoint at cursor column
     column-options               Column breakpoint options form
-    conditional | function | data | hardware | exceptions
+    breakpoint-menu | conditional | function | data | hardware | exceptions
+    breakpoint-menu opens the inline breakpoint type menu below the cursor line.
                                  Create breakpoint via form
     edit                         Edit breakpoint under cursor
     delete | toggle | select-delete

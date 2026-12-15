@@ -2983,6 +2983,7 @@ function M.edit_breakpoint(bp)
 	local bfields = require("dap-ui.breakpoint_fields")
 	local fields, values = bfields.fields(bp)
 	prompt.open({
+		anchor = "line",
 		title = "Edit breakpoint " .. tostring(bp.kind) .. " #" .. tostring(bp.id),
 		fields = fields,
 		values = values,

@@ -39,8 +39,9 @@ local st = prompt.state()
 check(st and #st.fields == 3, "表单有三个字段")
 check(st and st.fields[1].key == "condition", "第一个字段是 condition")
 check(prompt.field_value("condition") == "", "空断点的条件行是空行")
-check(#st.windows == 3, "每个字段一个输入框")
-check(st.windows[1].win == vim.api.nvim_get_current_win(), "默认聚焦第一个输入框")
+check(st and st.win and vim.api.nvim_win_is_valid(st.win), "行下表单有浮窗")
+check(st.win == vim.api.nvim_get_current_win(), "默认聚焦表单浮窗")
+check(st.anchor == "line", "表单锚定在光标行下方")
 
 -- 填条件 + 命中次数后提交
 prompt.set_field("condition", "a > 0")

@@ -9,6 +9,7 @@
 -- 纯函数（layout / build_lines / collect）不碰 vim，可在 luajit 里单测。
 
 local util = require("dap-ui.util")
+local prompt_lines = require("dap-ui.prompt_lines")
 
 local M = {}
 
@@ -200,11 +201,14 @@ local function close()
 end
 
 function M.is_open()
-	return state ~= nil
+	return prompt_lines.is_open() or state ~= nil
 end
 
 --- 测试/调试用：当前表单的 state。
 function M.state()
+	if prompt_lines.is_open() then
+		return prompt_lines.state()
+	end
 	return state
 end
 
@@ -308,6 +312,9 @@ end
 
 --- 表单当前字段的值（方便测试/外部脚本）。
 function M.field_value(key)
+	if prompt_lines.is_open() then
+		return prompt_lines.field_value(key)
+	end
 	if not state then
 		return nil
 	end
@@ -322,6 +329,9 @@ end
 
 --- 设置某个字段的值（多行/表格字段用 build_lines 生成行）。
 function M.set_field(key, value)
+	if prompt_lines.is_open() then
+		return prompt_lines.set_field(key, value)
+	end
 	if not state then
 		return false
 	end
@@ -354,6 +364,9 @@ local function get_flat_lines()
 end
 
 function M.cancel()
+	if prompt_lines.is_open() then
+		return prompt_lines.cancel()
+	end
 	local s = state
 	if s then
 		s.cancelled = true
@@ -365,6 +378,9 @@ function M.cancel()
 end
 
 function M.submit()
+	if prompt_lines.is_open() then
+		return prompt_lines.submit()
+	end
 	if not state then
 		return
 	end
@@ -383,6 +399,9 @@ end
 
 --- 开关光标所在行的勾选框（bool / multi）。
 function M.toggle_current()
+	if prompt_lines.is_open() then
+		return prompt_lines.toggle_current()
+	end
 	if not state then
 		return
 	end
@@ -454,6 +473,10 @@ end
 --- 打开表单。
 ---@param opts { title:string?, fields:table[], values:table?, on_submit:function, on_cancel:function?, width:integer? }
 function M.open(opts)
+	if opts and opts.anchor == "line" then
+		prompt_lines.open(opts)
+		return
+	end
 	util.schedule(function()
 		M._open(opts)
 	end)
@@ -604,7 +627,18 @@ function M._open(opts)
 	relayout()
 end
 
-M.close = close
-M.focus = focus
+function M.close()
+	if prompt_lines.is_open() then
+		return prompt_lines.close()
+	end
+	close()
+end
+
+function M.focus(index, opts)
+	if prompt_lines.is_open() then
+		return prompt_lines.focus(index, opts)
+	end
+	return focus(index, opts)
+end
 
 return M

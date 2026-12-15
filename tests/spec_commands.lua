@@ -17,8 +17,9 @@ describe("dap-ui commands", function()
 
 	it("filters completions by prefix", function()
 		local out = commands.completions("break", "DapCoreUI break")
-		assert_eq(1, #out)
+		assert_eq(2, #out)
 		assert_eq("breakpoint", out[1])
+		assert_eq("breakpoint-menu", out[2])
 	end)
 
 	it("breakpoint subcommand completions", function()
@@ -40,6 +41,7 @@ describe("dap-ui commands", function()
 
 	it("exposes the expected public functions", function()
 		for _, fn in ipairs({
+			"breakpoint_menu",
 			"conditional_breakpoint",
 			"column_breakpoint",
 			"function_breakpoint",

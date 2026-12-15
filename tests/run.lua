@@ -126,6 +126,7 @@ for _, spec in ipairs({
 	"spec_ui_launch",
 	"spec_ui_model",
 	"spec_ui_prompt",
+	"spec_prompt_lines",
 	"spec_ui_render",
 	"spec_ui_tree",
 	"spec_ui_watch",

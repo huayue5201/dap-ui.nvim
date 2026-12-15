@@ -519,7 +519,8 @@ function M.edit_breakpoint(bp)
 	end
 	local bfields = require("dap-ui.breakpoint_fields")
 	local fields, values = bfields.fields(bp)
-	prompt._open({
+	prompt.open({
+		anchor = "line",
 		title = "Edit breakpoint " .. tostring(bp.kind) .. " #" .. tostring(bp.id),
 		fields = fields,
 		values = values,
@@ -692,7 +693,8 @@ function M.exceptions()
 		end
 	end
 	local fields, values = Tree.exception_fields(filters, snap.breakpoints and snap.breakpoints.list or {})
-	prompt._open({
+	prompt.open({
+		anchor = "line",
 		title = "Exception breakpoints",
 		fields = fields,
 		values = values,

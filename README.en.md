@@ -10,7 +10,7 @@ Official UI plugin for [`dap-core.nvim`](../dap-core.nvim): dapview panel, break
 
 - **dapview layout (default)**: one-window + winbar tabs in the spirit of nvim-dap-view; mouse clicks and tab hotkeys; floating control toolbar (continue/step/stop, configurable position/vertical/winbar mode).
 - **Sections**: Watches / Scopes / Exceptions / Breakpoints / Threads / Disassembly / Memory / REPL / Sessions / Console / Modules, extensible via `register_section`.
-- **Breakpoint UI**: status glyphs and per-kind icons/colors, line-side condition/hit/log/×hit-count annotations, cross-file `]B`/`[B`, forms for conditional/column/function/data/hardware/exception breakpoints, per-project persistence (provided by core by default), automatic per-kind highlighting.
+- **Breakpoint UI**: `<leader>db` toggles a line breakpoint with no UI; `<leader>dB` opens an inline breakpoint-type menu below the cursor line (line/conditional-log/column/function/data/hardware/exception) and then a single line-anchored float with one row per field (Tab next field, `<C-s>`/`<CR>` save, `<Esc>` cancel, Up/Down history, LSP completion). Status glyphs and per-kind icons/colors, line-side condition/hit/log/×hit-count annotations, cross-file `]B`/`[B`, forms for conditional/column/function/data/hardware/exception breakpoints, per-project persistence (provided by core by default), automatic per-kind highlighting.
 - **Evaluation & hover**: `<leader>dve` / `K` evaluates at the cursor in a float; a second `K` focuses the float, tree nodes expand with `<CR>`, `q`/`Esc` closes; hover/inline values clear automatically on resume/exit.
 - **Inline values**: on stop, treesitter locals place values next to variable definitions in the current frame scope (Rust/Go/Python, etc.); `position = "eol"` supported.
 - **Watches / REPL / output**: watches evaluate at the selected frame and expand; REPL is an interactive `dap> ` prompt inside a buffer (history + completion); Console filters with `/`.
@@ -73,6 +73,7 @@ The plugin only maps keys inside the dapview buffer by default (`[W]` Watches, `
 local map = vim.keymap.set
 map("n", "<leader>dr", "<cmd>DapCoreUI continue<CR>", { desc = "DAP continue" })
 map("n", "<leader>db", "<cmd>DapCoreUI toggle-breakpoint<CR>", { desc = "DAP toggle breakpoint" })
+map("n", "<leader>dB", "<cmd>DapCoreUI breakpoint-menu<CR>", { desc = "DAP breakpoint type menu" })
 map("n", "<leader>dn", "<cmd>DapCoreUI step-over<CR>", { desc = "DAP step over" })
 map("n", "<leader>di", "<cmd>DapCoreUI step-into<CR>", { desc = "DAP step into" })
 map("n", "<leader>do", "<cmd>DapCoreUI step-out<CR>", { desc = "DAP step out" })
@@ -108,7 +109,7 @@ Call `require("dap-ui.keymaps").refresh()` to re-evaluate conditions (e.g. after
 | `pause` / `stop` / `terminate` / `restart` | Pause / stop / terminate / restart |
 | `step-over` / `step-into` / `step-out` / `step-back` / `run-to-cursor` / `goto-line` | Stepping / run to cursor / goto request |
 | `panel` (aliases `open` / `close` / `toggle`) | Toggle the dapview panel |
-| `toggle-breakpoint` / `breakpoint <kind>` / `breakpoint list` / `breakpoint clear` | Breakpoint actions; kinds: `conditional`, `column`, `column-options`, `function`, `data`, `hardware`, `exception` |
+| `toggle-breakpoint` / `breakpoint-menu` / `breakpoint <kind>` / `breakpoint list` / `breakpoint clear` | Breakpoint actions; `breakpoint-menu` opens the inline type menu; kinds: `conditional`, `column`, `column-options`, `function`, `data`, `hardware`, `exception` |
 | `breakpoint` (no args) | Toggle a breakpoint at the cursor with the default/candidate kind |
 | `delete-breakpoint` / `toggle-breakpoint-enabled` / `select-delete` | Delete at cursor / toggle enabled / pick and delete |
 | `next-breakpoint` / `prev-breakpoint` | Jump to the next/previous breakpoint across files (`]B`/`[B`) |
