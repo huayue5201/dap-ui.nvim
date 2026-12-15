@@ -21,7 +21,7 @@ local function step_frame(delta)
 		vim.notify("dap-ui: no stack frames (stop first)", vim.log.levels.INFO)
 		return
 	end
-	local cur = model.selected_frame and model.selected_frame.id
+	local cur = model.selected_frame
 	local idx = 1
 	for i, f in ipairs(model.frames) do
 		if f.id == cur then
