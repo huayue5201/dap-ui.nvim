@@ -17,6 +17,7 @@ vim.api.nvim_set_hl(0, "Identifier", { fg = "#e8eef5" })
 vim.api.nvim_set_hl(0, "Directory", { fg = "#72e7cc" })
 vim.api.nvim_set_hl(0, "Type", { fg = "#ffd088" })
 vim.api.nvim_set_hl(0, "Number", { fg = "#ff5266" })
+vim.api.nvim_set_hl(0, "Visual", { bg = "#16335b" })
 vim.api.nvim_set_hl(0, "Comment", { fg = "#606870" })
 
 dv.setup({})
@@ -29,6 +30,11 @@ check(
 	hl("DapViewPath").link == "String",
 	"Path 用独立的高亮组（不与线程/行号同色）",
 	vim.inspect(hl("DapViewPath"))
+)
+check(
+	hl("DapViewFrameCurrent").link == "Visual",
+	"当前帧使用背景高亮组",
+	vim.inspect(hl("DapViewFrameCurrent"))
 )
 check(
 	hl("DapViewWatchExpr").link == "Type",

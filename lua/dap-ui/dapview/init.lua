@@ -40,7 +40,6 @@ local DEFAULT_ICONS = {
 	negate = " ",
 	pause = "",
 	play = "",
-	frame_current = "▶",
 	run_last = "",
 	step_back = "",
 	step_into = "",
@@ -148,7 +147,7 @@ local HL_LINKS = {
 	Thread = { link = "Tag", fallbacks = { "Type", "Function" } },
 	ThreadStopped = { link = "Conditional", fallbacks = { "Special", "Type" } },
 	ThreadError = { link = "DiagnosticError", fallbacks = { "Error" } },
-	FrameCurrent = { link = "DiagnosticVirtualTextWarn", fallbacks = { "Visual" } },
+	FrameCurrent = { link = "Visual", fallbacks = { "CursorLine", "DiagnosticVirtualTextWarn" } },
 	ExceptionFilterEnabled = { link = "DiagnosticOk", fallbacks = { "String", "Type" } },
 	ExceptionFilterDisabled = { link = "DiagnosticError", fallbacks = { "Comment", "Error" } },
 	Tab = { link = "TabLine", fallbacks = { "StatusLineNC" } },
@@ -790,15 +789,10 @@ local function render_threads()
 						local rpath = path and rel_path(path) or ""
 						local name_part = tostring(f.name or "")
 						local lnum = tostring(f.line or "")
-						local selected = f.id == model.selected_frame
-						local marker = selected and ((cfg.icons.frame_current or "") .. " ") or ""
-						local text = "\t" .. marker .. name_part .. "\t" .. rpath .. ":" .. lnum
+						local text = "\t" .. name_part .. "\t" .. rpath .. ":" .. lnum
 						local fidx = #lines
 						lines[#lines + 1] = text
-						if selected and #marker > 0 then
-							hls[#hls + 1] = { fidx, 1, 1 + #marker - 1, "DapViewThreadStopped" }
-						end
-						local nstart = 1 + #marker
+						local nstart = 1
 						local nend = nstart + #name_part
 						local pstart = nend + 1
 						local pend = pstart + #rpath
