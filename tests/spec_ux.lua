@@ -224,6 +224,25 @@ describe("尼尔森原则相关纯函数", function()
 		assert_eq("", r.status_text({ sessions = {} }))
 	end)
 
+	it("断点能力门禁：缺 capability 时给出缺失列表", function()
+		local ui2 = require("dap-ui")
+		local snap = {
+			capabilities_known = true,
+			capabilities = { supportsColumnBreakpoints = false, supportsConditionalBreakpoints = true },
+			kinds = {
+				{
+					name = "column",
+					capability_raw = "supportsColumnBreakpoints",
+					modifiers_raw = { condition = "supportsConditionalBreakpoints" },
+				},
+			},
+		}
+		local m = ui2._breakpoint_missing(snap, "column", { condition = "x == 1" })
+		assert_eq(1, #m)
+		assert_eq("supportsColumnBreakpoints", m[1])
+		assert_eq(0, #ui2._breakpoint_missing({ capabilities_known = false, kinds = snap.kinds }, "column", {}))
+	end)
+
 	it("错误码翻译成可执行的中文文案", function()
 		local ui2 = require("dap-ui")
 		assert_true(ui2.error_message({ code = "not_stopped" }):find("paused", 1, true))

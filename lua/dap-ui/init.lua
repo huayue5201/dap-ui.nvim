@@ -320,7 +320,7 @@ function M.error_message(err)
 	end
 	if code == "unsupported" then
 		local cap = err.detail and err.detail.capability
-		return "adapter does not support this capability" .. (cap and ("（" .. tostring(cap) .. "）") or "")
+		return "adapter does not support this capability" .. (cap and (" (" .. tostring(cap) .. ")") or "")
 	end
 	if code == "invalid_config" then
 		local probs = err.detail and err.detail.problems
@@ -356,11 +356,75 @@ function M.report_error(err)
 	return err
 end
 
+--- 当前会话能力下，该断点还缺哪些 capability（空表 = 全部支持 / 能力未知）。
+local function breakpoint_missing(snap, kind, payload)
+	local missing = {}
+	if not snap or not snap.capabilities_known or not kind then
+		return missing
+	end
+	local caps = snap.capabilities or {}
+	local seen = {}
+	local function add(cap)
+		if cap and caps[cap] ~= true and not seen[cap] then
+			seen[cap] = true
+			missing[#missing + 1] = cap
+		end
+	end
+	local def
+	for _, k in ipairs(snap.kinds or {}) do
+		if k.name == kind then
+			def = k
+			break
+		end
+	end
+	if def then
+		add(def.capability_raw)
+		for field, cap in pairs(def.modifiers_raw or {}) do
+			local v = type(payload) == "table" and payload[field] or nil
+			if v ~= nil and v ~= "" then
+				add(cap)
+			end
+		end
+	end
+	return missing
+end
+
+M._breakpoint_missing = breakpoint_missing
+
 --- 执行 intent；失败时自动报错（原则 9），返回 result, err。
 function M.apply(intent)
-	local res, err = (cfg.core or core).apply(intent)
+	local c = cfg.core or core
+	local res, err = c.apply(intent)
 	if err then
 		M.report_error(err)
+		return res, err
+	end
+	if res and type(intent) == "table" and intent.type:sub(1, 11) == "breakpoint." then
+		local kind, payload
+		if
+			intent.type == "breakpoint.add"
+			or intent.type == "breakpoint.add_at"
+			or intent.type == "breakpoint.toggle_at"
+		then
+			if res.action ~= "removed" then
+				kind = res.kind or (res.breakpoint and res.breakpoint.kind) or intent.kind
+				payload = res.breakpoint and res.breakpoint.payload
+			end
+		elseif intent.type == "breakpoint.patch" then
+			kind = res.breakpoint and res.breakpoint.kind
+			payload = res.breakpoint and res.breakpoint.payload
+		end
+		if kind then
+			local missing = breakpoint_missing(c.snapshot(), kind, payload)
+			if #missing > 0 then
+				vim.notify(
+					"dap-ui: adapter does not support "
+						.. table.concat(missing, ", ")
+						.. " — breakpoint is saved but will be skipped",
+					vim.log.levels.WARN
+				)
+			end
+		end
 	end
 	return res, err
 end
