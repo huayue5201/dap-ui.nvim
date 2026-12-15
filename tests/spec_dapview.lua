@@ -47,12 +47,12 @@ describe("dapview", function()
 		assert_true(s:find("%5@v:lua", 1, true) ~= nil)
 	end)
 
-	it("标签间距紧凑：默认 separator 只有一个空格", function()
+	it("标签间距：默认 separator 两个空格", function()
 		reset_cfg()
-		dv.cfg.winbar.separators = { "", " " }
+		dv.cfg.winbar.separators = { "", "  " }
 		local s = dv.winbar_string("watches")
-		assert_true(s:find("DapViewTabSelectedSeparator# %*", 1, true) ~= nil, s)
-		assert_true(s:find("  ", 1, true) == nil, "标签之间不应出现连续空格")
+		assert_true(s:find("DapViewTabSelectedSeparator#  %*", 1, true) ~= nil, s)
+		assert_true(s:find("   ", 1, true) == nil, "标签之间最多两个空格")
 		assert_true(s:find("# Watches%*%#DapViewTabSelected#[%*", 1, true) ~= nil, "映射标识紧贴标签名")
 		assert_true(s:find("]%*%T", 1, true) ~= nil, s)
 	end)

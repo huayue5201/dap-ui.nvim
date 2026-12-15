@@ -146,7 +146,7 @@ local cfg = {
 		},
 		default_section = "watches",
 		show_keymap_hints = true,
-		separators = { "", " " },
+		separators = { "", "  " },
 		base_sections = DEFAULT_SECTIONS,
 		controls = { enabled = true, position = "right", mode = "float" },
 	},
