@@ -435,6 +435,14 @@ function M.step_frame(delta)
 	model:_changed()
 end
 
+function M.next_breakpoint()
+	return require("dap-ui.keymaps").actions.next_breakpoint()
+end
+
+function M.prev_breakpoint()
+	return require("dap-ui.keymaps").actions.prev_breakpoint()
+end
+
 function M.set_log_level(level)
 	local desc = {
 		error = "errors only",
@@ -728,6 +736,12 @@ function M.dispatch(fargs, raw)
 	elseif sub == "run-to-cursor" then
 		require("dap-ui.keymaps").actions.run_to_cursor()
 		return
+	elseif sub == "next-breakpoint" then
+		M.next_breakpoint()
+		return
+	elseif sub == "prev-breakpoint" then
+		M.prev_breakpoint()
+		return
 	elseif sub == "stop" then
 		require("dap-ui.keymaps").actions.stop()
 		return
@@ -759,6 +773,8 @@ local COMPLETIONS = {
 	"step-out",
 	"step-back",
 	"run-to-cursor",
+	"next-breakpoint",
+	"prev-breakpoint",
 	"goto-line",
 	"launch",
 	"launch-last",
