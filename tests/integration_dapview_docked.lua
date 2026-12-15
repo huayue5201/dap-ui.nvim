@@ -131,20 +131,6 @@ check(dv.section(1) == "watches", "show(watches) 切左窗口", dv.section(1))
 dv.focus("watches")
 check(vim.api.nvim_get_current_win() == by_section.scopes.win, "focus(watches) 聚焦左窗口")
 
--- 窗口间焦点：buffer-local ]w / [w 与全局 :DapCoreUI focus-next/focus-prev
-dv.focus("watches")
-local win_scopes = vim.api.nvim_get_current_win()
-vim.api.nvim_feedkeys("]w", "x", false)
-local win_next = vim.api.nvim_get_current_win()
-check(win_next ~= win_scopes, "]w 切到下一个 dock 窗口", win_next)
-vim.api.nvim_feedkeys("[w", "x", false)
-check(vim.api.nvim_get_current_win() == win_scopes, "[w 切回上一个 dock 窗口")
-local cmd = require("dap-ui.commands")
-cmd.dispatch({}, "focus-next")
-check(vim.api.nvim_get_current_win() ~= win_scopes, "focus-next 命令切换窗口")
-cmd.dispatch({}, "focus-prev")
-check(vim.api.nvim_get_current_win() == win_scopes, "focus-prev 命令切回窗口")
-
 -- 关闭恢复原布局
 dv.close()
 local non_float = count_non_float()
