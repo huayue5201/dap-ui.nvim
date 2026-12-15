@@ -139,8 +139,8 @@ check(names.disasm ~= nil, "Disassembly section in winbar list")
 check(names.memory ~= nil, "Memory section in winbar list")
 check(names.disasm and names.disasm.keymap == "D", "Disassembly keymap D")
 local winbar = vim.wo[dv.winid()].winbar or ""
-check(winbar:find("Disassembly [D]", 1, true) ~= nil, "winbar has Disassembly [D]")
-check(winbar:find("Memory [M]", 1, true) ~= nil, "winbar has Memory [M]")
+check(winbar:find("Disassembly", 1, true) ~= nil, "winbar has Disassembly")
+check(winbar:find("Memory", 1, true) ~= nil, "winbar has Memory")
 
 -- Disassembly：切到 D，按 r 刷新
 dv.switch_section("disasm")

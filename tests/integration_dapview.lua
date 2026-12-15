@@ -81,9 +81,9 @@ local function text()
 end
 
 local winbar = vim.wo[win].winbar or ""
-check(winbar:find("Watches [W]", 1, true) ~= nil, "winbar 有 Watches [W]")
-check(winbar:find("Breakpoints [B]", 1, true) ~= nil, "winbar 有 Breakpoints [B]")
-check(winbar:find("Console [C]", 1, true) ~= nil, "winbar 有 Console [C]")
+check(winbar:find("Watches", 1, true) ~= nil, "winbar 有 Watches")
+check(winbar:find("Breakpoints", 1, true) ~= nil, "winbar 有 Breakpoints")
+check(winbar:find("Console", 1, true) ~= nil, "winbar 有 Console")
 check(winbar:find("DapViewTabSelected", 1, true) ~= nil, "选中标签有高亮")
 local cwin = dv.controls_winid()
 check(cwin and vim.api.nvim_win_is_valid(cwin), "控制按钮显示在独立浮窗中")

@@ -146,7 +146,7 @@ local cfg = {
 		},
 		default_section = "watches",
 		show_keymap_hints = true,
-		separators = { " ", " " },
+		separators = { "", " " },
 		base_sections = DEFAULT_SECTIONS,
 		controls = { enabled = true, position = "right", mode = "float" },
 	},
@@ -190,6 +190,7 @@ local HL_LINKS = {
 	ExceptionFilterDisabled = { link = "DiagnosticError", fallbacks = { "Comment", "Error" } },
 	Tab = { link = "TabLine", fallbacks = { "StatusLineNC" } },
 	TabSeparator = { link = "Comment" },
+	TabKey = { link = "Special", fallbacks = { "Keyword", "Function", "Constant" } },
 	TabSelected = { link = "TabLineSel", fallbacks = { "StatusLine" } },
 	TabSelectedSeparator = { link = "TabLineSel", fallbacks = { "StatusLine" } },
 	TabFill = { link = "TabLineFill", fallbacks = { "StatusLineNC" } },
@@ -225,6 +226,8 @@ local ICON_HL = {
 	repl = { link = "String", fallbacks = { "Keyword", "Function" } },
 	sessions = { link = "Keyword", fallbacks = { "Function", "Type" } },
 	console = { link = "Constant", fallbacks = { "Number", "Comment" } },
+	disasm = { link = "Number", fallbacks = { "Constant", "Operator" } },
+	memory = { link = "Constant", fallbacks = { "Number", "Type" } },
 }
 
 local function icon_hl_key(name)
@@ -363,6 +366,36 @@ local function define_icon_hl(name, force)
 	end
 end
 
+local function define_tab_key_hl(force)
+	local target = pick_hl_target("TabKey", HL_LINKS.TabKey)
+	local fg = resolved_attrs(target)
+	local tab = resolved_attrs(pick_hl_target("Tab", HL_LINKS.Tab))
+	local sel = resolved_attrs(pick_hl_target("TabSelected", HL_LINKS.TabSelected))
+	local function compose(bg)
+		local def = {
+			fg = fg.fg,
+			bg = bg.bg,
+			bold = true,
+			italic = fg.italic,
+			underline = fg.underline,
+		}
+		if not def.fg and target then
+			def.link = target
+		end
+		return def
+	end
+	for suffix, bg in pairs({ [""] = tab, Selected = sel }) do
+		local group = "DapViewTabKey" .. suffix
+		local def = compose(bg)
+		if force then
+			vim.api.nvim_set_hl(0, group, def)
+		else
+			def.default = true
+			vim.api.nvim_set_hl(0, group, def)
+		end
+	end
+end
+
 --- 定义 DapView* 高亮组；explicit 可覆盖任意逻辑名（HL_LINKS 的 key）或完整组名。
 local function define_hl(explicit, force)
 	for name, spec in pairs(HL_LINKS) do
@@ -376,6 +409,7 @@ local function define_hl(explicit, force)
 	for name, _ in pairs(ICON_HL) do
 		define_icon_hl(name, force)
 	end
+	define_tab_key_hl(force)
 	for key, def in pairs(explicit or {}) do
 		local group = HL_LINKS[key] and ("DapView" .. key) or key
 		local norm = normalize_hl_def(def)
@@ -1168,18 +1202,19 @@ function M.winbar_string(current, status)
 		end
 		local icon = s.icon
 		local label_short = selected and "TabSelected" or "Tab"
+		local key_short = selected and "TabKeySelected" or "TabKey"
 		local body = ""
 		if icon and icon ~= "" then
 			local icon_short = selected and (icon_hl_key(s.name) .. "Selected") or icon_hl_key(s.name)
 			body = body .. winbar_hl(icon, icon_short)
-		else
-			body = body .. winbar_hl(" ", label_short)
 		end
-		local desc = " " .. label .. " "
+		body = body .. winbar_hl(" " .. label, label_short)
 		if cfg.winbar.show_keymap_hints and s.keymap then
-			desc = desc .. "[" .. s.keymap .. "] "
+			body = body
+				.. winbar_hl(" [", label_short)
+				.. winbar_hl(tostring(s.keymap), key_short)
+				.. winbar_hl("]", label_short)
 		end
-		body = body .. winbar_hl(desc, label_short)
 		desc = clickable(body, "dap-ui.dapview", "_on_click", i)
 		local suffix = (sep and sep[2]) and winbar_hl(sep[2], hl_sep) or ""
 		parts[#parts + 1] = prefix .. desc .. suffix
