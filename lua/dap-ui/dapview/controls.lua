@@ -128,6 +128,31 @@ function M.place(editor_w, editor_h, panel_row, panel_col, panel_w, panel_h, sha
 	return top, right_col
 end
 
+--- 纯函数：竖排时把工具条放到主编辑窗口（非 UI 窗口）内，避开它的 winbar。
+--- 主窗口在面板左侧 -> 贴主窗口右上角；在主窗口上方/下方/右侧 -> 贴内容区右上角/右下角。
+function M.place_vertical(main_row, main_col, main_w, main_h, main_winbar_h, panel_row, panel_col, panel_w, panel_h, shape)
+	local w, h = shape.width, shape.height
+	local col = main_col + main_w - w
+	if col < main_col then
+		col = main_col
+	end
+	local top = main_row + (main_winbar_h or 0)
+	local bottom = main_row + main_h - h
+	local row = top
+	if main_row + main_h <= panel_row then
+		-- 主窗口在面板上方：靠内容区底部
+		row = bottom
+	end
+	local max_row = main_row + main_h - h
+	if row > max_row then
+		row = max_row
+	end
+	if row < top then
+		row = top
+	end
+	return row, col
+end
+
 function M.set_handler(fn)
 	state.handler = fn
 end
@@ -252,7 +277,37 @@ function M.update(opts)
 		close_win()
 		return
 	end
-	local row, col = M.place(editor_w, editor_h, prow, pcol, pwidth, pheight, shape, right_sidebar, winbar_h)
+	-- 找最近的主编辑窗口（普通可编辑 buffer 的窗口），竖排时优先放进主编辑区
+	local main_win, mg = nil, nil
+	if shape.orientation == "vertical" then
+		local best = math.huge
+		for _, w in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+			if w ~= panel and vim.api.nvim_win_is_valid(w) then
+				local wcfg = vim.api.nvim_win_get_config(w)
+				local wbuf = vim.api.nvim_win_get_buf(w)
+				if wcfg.relative == "" and vim.bo[wbuf].buftype == "" then
+					local pos = vim.api.nvim_win_get_position(w)
+					local rw, rh = pos[1], pos[2]
+					local ww = vim.api.nvim_win_get_width(w)
+					local wh = vim.api.nvim_win_get_height(w)
+					local dcol = math.max(0, pcol - (rw + ww), rw - (pcol + pwidth))
+					local drow = math.max(0, prow - (rh + wh), rh - (prow + pheight))
+					local score = drow * 1000 + dcol
+					if score < best then
+						best = score
+						main_win = w
+						mg = { rw, rh, ww, wh, (vim.wo[w].winbar and vim.wo[w].winbar ~= "") and 1 or 0 }
+					end
+				end
+			end
+		end
+	end
+	local row, col
+	if main_win and mg and shape.height <= mg[4] then
+		row, col = M.place_vertical(mg[1], mg[2], mg[3], mg[4], mg[5], prow, pcol, pwidth, pheight, shape)
+	else
+		row, col = M.place(editor_w, editor_h, prow, pcol, pwidth, pheight, shape, right_sidebar, winbar_h)
+	end
 
 	local vertical = shape.orientation == "vertical"
 	local top_pad = vertical and 1 or 0

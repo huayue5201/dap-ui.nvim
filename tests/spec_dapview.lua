@@ -96,6 +96,13 @@ describe("dapview", function()
 		local r5, c5 = controls.place(160, 40, 0, 0, 80, 30, side, true)
 		assert_eq(0, r5)
 		assert_eq(75, c5)
+		-- 竖排进入主编辑窗口（而不是 UI 面板）
+		local vr, vc = controls.place_vertical(0, 0, 80, 30, 1, 0, 80, 40, 30, side)
+		assert_eq(1, vr)
+		assert_eq(75, vc)
+		local vr2, vc2 = controls.place_vertical(0, 0, 120, 20, 1, 24, 0, 120, 10, side)
+		assert_eq(3, vr2)
+		assert_eq(115, vc2)
 		-- 错开 winbar：放置在面板内容区时下移 winbar 高度
 		local r6, c6 = controls.place(160, 40, 0, 0, 80, 30, side, true, 1)
 		assert_eq(1, r6)
