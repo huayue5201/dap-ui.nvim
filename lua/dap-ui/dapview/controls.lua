@@ -35,13 +35,14 @@ local MIN_HORIZONTAL_PANEL_W = 40
 ---@param panel_w integer
 ---@param panel_h integer
 ---@param count integer
+---@param force_vertical boolean|nil 右侧有别的窗口（侧边栏）时强制竖排，避免遮挡
 ---@return table|nil { orientation, cols, rows, width, height }
-function M.layout(editor_w, editor_h, panel_w, panel_h, count)
+function M.layout(editor_w, editor_h, panel_w, panel_h, count, force_vertical)
 	if type(count) ~= "number" or count <= 0 then
 		return nil
 	end
 	local horizontal_width = 1 + count * CELL
-	if panel_w >= horizontal_width and panel_w >= MIN_HORIZONTAL_PANEL_W then
+	if not force_vertical and panel_w >= horizontal_width and panel_w >= MIN_HORIZONTAL_PANEL_W then
 		return {
 			orientation = "horizontal",
 			cols = count,
@@ -74,7 +75,7 @@ end
 
 --- 纯函数：算浮窗相对编辑器的位置。
 --- 优先放到面板窗口外、紧挨面板边框：右侧 -> 左侧 -> 上方 -> 下方 -> 面板内右上角。
-function M.place(editor_w, editor_h, panel_row, panel_col, panel_w, panel_h, shape)
+function M.place(editor_w, editor_h, panel_row, panel_col, panel_w, panel_h, shape, right_sidebar)
 	local ew = editor_w or (panel_col + panel_w)
 	local eh = editor_h or (panel_row + panel_h)
 	local w, h = shape.width, shape.height
@@ -82,6 +83,13 @@ function M.place(editor_w, editor_h, panel_row, panel_col, panel_w, panel_h, sha
 	local right_col = panel_col + panel_w - w
 	if right_col < 0 then
 		right_col = 0
+	end
+	-- 右侧有侧边栏：贴面板右内沿，不覆盖侧边栏
+	if right_sidebar then
+		if right_col < panel_col then
+			right_col = panel_col
+		end
+		return panel_row, right_col
 	end
 	if right_space >= w then
 		return panel_row, panel_col + panel_w
@@ -202,12 +210,25 @@ function M.update(opts)
 	local prow, pcol = ppos[1], ppos[2]
 	local pwidth = vim.api.nvim_win_get_width(panel)
 	local pheight = vim.api.nvim_win_get_height(panel)
-	local shape = M.layout(editor_w, editor_h, pwidth, pheight, #items)
+	local right_sidebar = false
+	for _, w in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+		if w ~= panel and vim.api.nvim_win_is_valid(w) then
+			local cfg = vim.api.nvim_win_get_config(w)
+			if cfg.relative == "" then
+				local pos = vim.api.nvim_win_get_position(w)
+				if pos[2] >= pcol + pwidth then
+					right_sidebar = true
+					break
+				end
+			end
+		end
+	end
+	local shape = M.layout(editor_w, editor_h, pwidth, pheight, #items, right_sidebar)
 	if not shape then
 		close_win()
 		return
 	end
-	local row, col = M.place(editor_w, editor_h, prow, pcol, pwidth, pheight, shape)
+	local row, col = M.place(editor_w, editor_h, prow, pcol, pwidth, pheight, shape, right_sidebar)
 
 	local lines, positions = {}, {}
 	-- 列优先填充：横排时 rows=1 -> 顺序 1..n；竖排时一行一个（或按行数分列）

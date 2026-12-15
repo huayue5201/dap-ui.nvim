@@ -85,6 +85,13 @@ describe("dapview", function()
 		local r4, c4 = controls.place(120, 40, 5, 0, 120, 34, wide)
 		assert_eq(4, r4)
 		assert_eq(95, c4)
+		-- 右侧有侧边栏：强制竖排，且贴在面板右内沿（不覆盖侧边栏）
+		local side = controls.layout(160, 40, 80, 30, 8, true)
+		assert_eq("vertical", side.orientation)
+		assert_eq(4, side.width)
+		local r5, c5 = controls.place(160, 40, 0, 0, 80, 30, side, true)
+		assert_eq(0, r5)
+		assert_eq(76, c5)
 	end)
 
 	it("separators 与 controls 的位置", function()
