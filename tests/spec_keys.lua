@@ -22,7 +22,7 @@ _G.vim = {
 			table.insert(registered, { mode = mode, lhs = lhs, rhs = rhs, desc = opts and opts.desc })
 		end,
 	},
-	g = { mapleader = "," },
+	g = { mapleader = ",", maplocalleader = "\\" },
 }
 
 local keymaps = require("dap-ui.keymaps")
@@ -46,18 +46,21 @@ describe("dap-ui 键位", function()
 		for _ in pairs(out) do
 			n = n + 1
 		end
-		assert_eq(17, n)
+		assert_eq(19, n)
 		local by_lhs = {}
 		for _, r in ipairs(registered) do
 			by_lhs[r.lhs] = r
 		end
-		assert(by_lhs["<F5>"], "F5")
-		assert(by_lhs["<F9>"], "F9")
+		assert(by_lhs[",dr"], "继续默认键位")
+		assert(by_lhs[",dn"], "step over 默认键位")
+		assert(by_lhs[",di"], "step into 默认键位")
+		assert(by_lhs[",do"], "step out 默认键位")
+		assert(by_lhs[",db"], "切换断点默认键位")
 		assert(by_lhs[",dR"], "运行到光标默认键位")
+		assert(by_lhs["\\dg"], "执行指针跳到当前行（localleader）")
+		assert(by_lhs["\\dL"], "启动上次配置（localleader）")
 		assert(by_lhs["]B"], "下一个断点")
 		assert(by_lhs["[B"], "上一个断点")
-		assert(by_lhs[",dg"], "执行指针跳到当前行")
-		assert(by_lhs[",dL"], "启动上次配置")
 		assert(by_lhs[",x<F7>"], "prefix 里的 <leader> 要展开")
 		assert_eq("dap: restart", by_lhs[",x<F7>"].desc)
 	end)

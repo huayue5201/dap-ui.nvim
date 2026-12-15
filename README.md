@@ -71,19 +71,19 @@ dap.setup({})
 
 ```lua
 local map = vim.keymap.set
-map("n", "<F5>", "<cmd>DapCoreUI continue<CR>", { desc = "DAP continue" })
-map("n", "<F9>", "<cmd>DapCoreUI toggle-breakpoint<CR>", { desc = "DAP toggle breakpoint" })
-map("n", "<F10>", "<cmd>DapCoreUI step-over<CR>", { desc = "DAP step over" })
-map("n", "<leader>d]", "<cmd>DapCoreUI step-into<CR>", { desc = "DAP step into" })
-map("n", "<leader>d[", "<cmd>DapCoreUI step-out<CR>", { desc = "DAP step out" })
+map("n", "<leader>dr", "<cmd>DapCoreUI continue<CR>", { desc = "DAP continue" })
+map("n", "<leader>db", "<cmd>DapCoreUI toggle-breakpoint<CR>", { desc = "DAP toggle breakpoint" })
+map("n", "<leader>dn", "<cmd>DapCoreUI step-over<CR>", { desc = "DAP step over" })
+map("n", "<leader>di", "<cmd>DapCoreUI step-into<CR>", { desc = "DAP step into" })
+map("n", "<leader>do", "<cmd>DapCoreUI step-out<CR>", { desc = "DAP step out" })
 map("n", "<leader>du", "<cmd>DapCoreUI panel<CR>", { desc = "DAP panel" })
 map("n", "<leader>d?", "<cmd>DapCoreUI help<CR>", { desc = "DAP help" })
 ```
 
-如果想让插件先铺一套默认全局键位（F5/F9/F10/F6 + <leader>d]/<leader>d[ 等），可调用：
+如果想让插件先铺一套默认全局键位（<leader>d* hot layer + <localleader>d* cold layer 等），可调用：
 
 ```lua
-require("dap-ui.keymaps").apply()                       -- 默认映射
+require("dap-ui.keymaps").apply()                       -- 两层默认映射（hot: <leader>d*，cold: <localleader>d*）
 require("dap-ui.keymaps").apply({ defaults = false, mappings = { ... } })
 ```
 

@@ -93,11 +93,13 @@ Sessions, Console); `]v`/`[v` and `>`/`<` switch sections; `g?` opens help;
 delete, `i` toggle, `s` set condition, `m` log message, `r` refresh, `c`
 clear, `y` copy, `w` add watch.
 
-Optional global keymaps (see README; not applied by default):
-  `<F5>` continue/launch   `<S-F5>` stop       `<F9>` toggle breakpoint
-  `<F10>` step over        `<leader>d]` step into   `<leader>d[` step out
-  `<F6>` pause             `<leader>du` panel  `<leader>d?` help
-  `<leader>dr/ds/dp/...`   see README and `keymaps.apply`
+Optional global keymaps (see README; not applied by default). Two layers:
+  hot  (<leader>d*): continue dr, stop ds, pause dp, step over dn,
+                     step into di, step out do, breakpoint db, run-to-cursor dR,
+                     panel du, help d?
+  cold (<localleader>d*): restart dX, launch-last dL, goto-line dg,
+                     step-into-target dt, views dv*, logs dvl/dvL, watch dw,
+                     memory dm/dM, eval da
 
 `require("dap-ui.keymaps").apply({ mappings = { ... } })` supports plain
 rhs strings, action names, functions, `filetypes` and `cond(F)` conditions.

@@ -71,19 +71,19 @@ The plugin only maps keys inside the dapview buffer by default (`[W]` Watches, `
 
 ```lua
 local map = vim.keymap.set
-map("n", "<F5>", "<cmd>DapCoreUI continue<CR>", { desc = "DAP continue" })
-map("n", "<F9>", "<cmd>DapCoreUI toggle-breakpoint<CR>", { desc = "DAP toggle breakpoint" })
-map("n", "<F10>", "<cmd>DapCoreUI step-over<CR>", { desc = "DAP step over" })
-map("n", "<leader>d]", "<cmd>DapCoreUI step-into<CR>", { desc = "DAP step into" })
-map("n", "<leader>d[", "<cmd>DapCoreUI step-out<CR>", { desc = "DAP step out" })
+map("n", "<leader>dr", "<cmd>DapCoreUI continue<CR>", { desc = "DAP continue" })
+map("n", "<leader>db", "<cmd>DapCoreUI toggle-breakpoint<CR>", { desc = "DAP toggle breakpoint" })
+map("n", "<leader>dn", "<cmd>DapCoreUI step-over<CR>", { desc = "DAP step over" })
+map("n", "<leader>di", "<cmd>DapCoreUI step-into<CR>", { desc = "DAP step into" })
+map("n", "<leader>do", "<cmd>DapCoreUI step-out<CR>", { desc = "DAP step out" })
 map("n", "<leader>du", "<cmd>DapCoreUI panel<CR>", { desc = "DAP panel" })
 map("n", "<leader>d?", "<cmd>DapCoreUI help<CR>", { desc = "DAP help" })
 ```
 
-To install the built-in default global keys (F5/F9/F10/F6 + <leader>d]/<leader>d[, etc.):
+To install the built-in default global keys (<leader>d* hot layer + <localleader>d* cold layer, etc.):
 
 ```lua
-require("dap-ui.keymaps").apply()                       -- defaults
+require("dap-ui.keymaps").apply()                       -- two-layer defaults (hot: <leader>d*, cold: <localleader>d*)
 require("dap-ui.keymaps").apply({ defaults = false, mappings = { ... } })
 ```
 

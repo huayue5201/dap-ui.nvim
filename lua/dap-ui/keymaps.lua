@@ -121,6 +121,9 @@ M.actions = {
 	toggle_repl_buffer = function()
 		require("dap-ui.repl").toggle()
 	end,
+	help = function()
+		require("dap-ui.commands").help()
+	end,
 }
 
 jump_breakpoint = function(delta)
@@ -188,22 +191,26 @@ jump_breakpoint = function(delta)
 end
 
 M.defaults = {
-	["<F5>"] = { action = "continue_or_launch", desc = "dap: continue / launch" },
-	["<S-F5>"] = { action = "stop", desc = "dap: stop" },
-	["<F9>"] = { action = "toggle_breakpoint", desc = "dap: toggle breakpoint" },
-	["<F10>"] = { action = "step_over", desc = "dap: step over" },
-	["<leader>d]"] = { action = "step_into", desc = "dap: step into" },
-	["<leader>d["] = { action = "step_out", desc = "dap: step out" },
-	["<F6>"] = { action = "pause", desc = "dap: pause" },
-	["<leader>du"] = { action = "toggle_panel", desc = "dap: toggle panel" },
+	-- Hot layer: <leader>d* (frequent actions)
+	["<leader>dr"] = { action = "continue_or_launch", desc = "dap: continue / launch" },
+	["<leader>ds"] = { action = "stop", desc = "dap: stop" },
+	["<leader>dp"] = { action = "pause", desc = "dap: pause" },
+	["<leader>dn"] = { action = "step_over", desc = "dap: step over" },
+	["<leader>di"] = { action = "step_into", desc = "dap: step into" },
+	["<leader>do"] = { action = "step_out", desc = "dap: step out" },
+	["<leader>db"] = { action = "toggle_breakpoint", desc = "dap: toggle breakpoint" },
 	["<leader>dR"] = { action = "run_to_cursor", desc = "dap: run to cursor" },
-	["<leader>dg"] = { action = "goto_current_line", desc = "dap: move execution pointer to current line" },
-	["<leader>dL"] = { action = "launch_last", desc = "dap: launch last configuration" },
-	["<leader>dl"] = { action = "toggle_log", desc = "dap: wire log window" },
-	["<leader>dr"] = { action = "toggle_repl_buffer", desc = "dap: REPL buffer" },
-	["<leader>di"] = { action = "step_into_target", desc = "dap: step into target" },
+	["<leader>du"] = { action = "toggle_panel", desc = "dap: toggle panel" },
+	["<leader>d?"] = { action = "help", desc = "dap: help" },
 	["]B"] = { action = "next_breakpoint", desc = "dap: next breakpoint" },
 	["[B"] = { action = "prev_breakpoint", desc = "dap: previous breakpoint" },
+	-- Cold layer: <localleader>d* (advanced actions)
+	["<localleader>dX"] = { action = "restart", desc = "dap: restart" },
+	["<localleader>dL"] = { action = "launch_last", desc = "dap: launch last configuration" },
+	["<localleader>dg"] = { action = "goto_current_line", desc = "dap: move execution pointer to current line" },
+	["<localleader>dt"] = { action = "step_into_target", desc = "dap: step into target" },
+	["<localleader>dl"] = { action = "toggle_log", desc = "dap: wire log window" },
+	["<localleader>dr"] = { action = "toggle_repl_buffer", desc = "dap: REPL buffer" },
 }
 
 -- 条件键位状态：带 filetypes / cond 的映射只在匹配的 buffer 上挂 buffer-local 键位。
@@ -440,7 +447,11 @@ function M.apply(opts)
 	local new_specs = {}
 	for lhs, def in pairs(mappings) do
 		local resolved = resolve_mapping(lhs, def)
-		local lhs_final = type(lhs) == "string" and lhs:gsub("<leader>", vim.g.mapleader or "\\") or lhs
+		local lhs_final = lhs
+		if type(lhs_final) == "string" then
+			lhs_final = lhs_final:gsub("<localleader>", vim.g.maplocalleader or "\\")
+			lhs_final = lhs_final:gsub("<leader>", vim.g.mapleader or "\\")
+		end
 		local wrapped
 		local expr = false
 		if resolved.raw_rhs then
