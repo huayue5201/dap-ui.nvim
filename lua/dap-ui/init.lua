@@ -29,7 +29,7 @@ M.views = { disasm = require("dap-ui.views.disasm"), memory = require("dap-ui.vi
 local cfg = {
 	core = nil,
 	signs = { enabled = true, load_buffers = false },
-	stopped = { enabled = true, jump = false },
+	stopped = { enabled = true, jump = true },
 	inline = { enabled = true, scope = "loc", max = 20, count = 100 },
 	hover = { enabled = true, on_cursor_hold = false },
 	terminal = { enabled = true, height = 10, auto_close = true, keep_focus = false },

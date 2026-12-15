@@ -66,6 +66,13 @@ vim.wait(30000, function()
 end, 100)
 check(stopped ~= nil, "F5 启动并命中断点", stopped and stopped.reason)
 check((core.snapshot().breakpoints.list[1] or {}).status == "verified", "断点被验证")
+local file_buf = vim.fn.bufnr(file)
+local jumped = vim.wait(3000, function()
+	return vim.api.nvim_win_get_buf(vim.api.nvim_get_current_win()) == file_buf
+		and vim.api.nvim_win_get_cursor(0)[1] == 2
+end, 20)
+check(jumped, "命中断点后自动聚焦到断点所在行", vim.api.nvim_win_get_cursor(0)[1])
+
 
 local panel = require("dap-ui.panel")
 local split = require("dap-ui.panel.split")

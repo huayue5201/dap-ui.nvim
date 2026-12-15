@@ -83,6 +83,14 @@ function M.show(frame, opts)
 		return
 	end
 	local bufnr = buf_for(row.path)
+	if not bufnr and row.path and row.path ~= "" then
+		-- 文件还没加载过：打开它再贴高亮/跳转（断点在别的文件里时很常见）
+		local ok, b = pcall(vim.fn.bufadd, row.path)
+		if ok and type(b) == "number" and b > 0 then
+			pcall(vim.fn.bufload, b)
+			bufnr = b
+		end
+	end
 	if not bufnr then
 		return
 	end
@@ -96,10 +104,58 @@ function M.show(frame, opts)
 	current = { bufnr = bufnr, path = row.path, line = lnum }
 
 	if opts and opts.jump then
-		local win = vim.api.nvim_get_current_win()
-		vim.api.nvim_win_set_buf(win, bufnr)
-		pcall(vim.api.nvim_win_set_cursor, win, { lnum, 0 })
+		M.jump_to(bufnr, lnum)
 	end
+end
+
+local function is_ui_win(win)
+	local cfg = vim.api.nvim_win_get_config(win)
+	if cfg.relative and cfg.relative ~= "" then
+		return true
+	end
+	local ft = vim.bo[vim.api.nvim_win_get_buf(win)].filetype
+	return ft == "dap-view" or ft == "dap-repl" or ft == "dap-stream" or ft == "dap-log" or ft == "dap-panel"
+end
+
+--- 把焦点切到显示 bufnr 的源码窗口并定位到 lnum（复用已有窗口，绝不占用面板窗口）。
+function M.jump_to(bufnr, lnum)
+	if vim.in_fast_event() then
+		util.schedule(function()
+			M.jump_to(bufnr, lnum)
+		end)
+		return
+	end
+	if not vim.api.nvim_buf_is_valid(bufnr) then
+		return
+	end
+	local target
+	for _, w in ipairs(vim.api.nvim_list_wins()) do
+		if vim.api.nvim_win_get_buf(w) == bufnr and not is_ui_win(w) then
+			target = w
+			break
+		end
+	end
+	if not target then
+		local cur = vim.api.nvim_get_current_win()
+		if not is_ui_win(cur) then
+			target = cur
+		else
+			for _, w in ipairs(vim.api.nvim_list_wins()) do
+				if not is_ui_win(w) then
+					target = w
+					break
+				end
+			end
+		end
+	end
+	if not target then
+		vim.cmd("topleft split")
+		target = vim.api.nvim_get_current_win()
+	end
+	pcall(vim.api.nvim_set_current_win, target)
+	pcall(vim.api.nvim_win_set_buf, target, bufnr)
+	pcall(vim.api.nvim_win_set_cursor, target, { lnum, 0 })
+	pcall(vim.cmd, "normal! zz")
 end
 
 --- stopped 事件入口：自己去问 adapter 停在哪。
