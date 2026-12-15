@@ -472,14 +472,31 @@ function M.set_log_level(level)
 	}, set)
 end
 
+function M.cursor_expression()
+	local expr = vim.fn.expand("<cexpr>")
+	if type(expr) == "string" then
+		expr = vim.trim(expr)
+	end
+	if expr == "" then
+		return nil
+	end
+	return expr
+end
+
 function M.add_watch(expression)
 	if expression and expression ~= "" then
 		apply({ type = "watch.add", expression = expression }, "watch")
 		return
 	end
+	-- 光标下有词时直接加入；没有词（空白处、不可映射字符）才弹表单
+	local word = M.cursor_expression()
+	if word then
+		apply({ type = "watch.add", expression = word }, "watch")
+		return
+	end
 	prompt({
 		title = "Add watch expression",
-		fields = { { key = "expression", label = "Expression", default = vim.fn.expand("<cexpr>") } },
+		fields = { { key = "expression", label = "Expression" } },
 		on_submit = function(v)
 			if v.expression ~= "" then
 				apply({ type = "watch.add", expression = v.expression }, "watch")
