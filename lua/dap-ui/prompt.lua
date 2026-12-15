@@ -472,8 +472,19 @@ end
 
 --- 打开表单。
 ---@param opts { title:string?, fields:table[], values:table?, on_submit:function, on_cancel:function?, width:integer? }
+--- 表单样式：读 dap-ui.setup({ prompt = { style = "inline" | "boxes" } })；
+--- 默认 "inline"（行下单浮窗多字段行），"boxes" 为旧版每字段一个小输入框浮窗。
+local function prompt_style()
+	local ok, ui = pcall(require, "dap-ui")
+	if ok and ui.cfg and ui.cfg.prompt and ui.cfg.prompt.style then
+		return ui.cfg.prompt.style
+	end
+	return "inline"
+end
+
 function M.open(opts)
-	if opts and opts.anchor == "line" then
+	local style = (opts and opts.style) or prompt_style()
+	if opts and opts.anchor == "line" and style ~= "boxes" then
 		prompt_lines.open(opts)
 		return
 	end

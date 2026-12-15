@@ -165,6 +165,18 @@ require("dap-ui.keymaps").apply({
 
 ## 配置项
 
+表单样式（断点类型菜单选完类型后的输入界面）可切换：
+
+```lua
+require("dap-ui").setup({
+  prompt = { style = "inline" }, -- 默认：光标行下方单个浮窗，所有字段按行排列
+  -- prompt = { style = "boxes" }, -- 旧版：每个字段一个带边框的输入框浮窗
+})
+```
+
+- `inline`（默认）：`dap-ui.prompt_lines`，单浮窗多字段行，锚定当前行下方，Tab 切字段，`<C-s>`/`<CR>` 提交，`<Esc>` 取消，光标离开锚点行自动关闭。
+- `boxes`：保留的旧版多输入框交互（`dap-ui.prompt._open`），Tab 切换字段，每字段独立边框与标题。
+
 ```lua
 require("dap-ui").setup({
   layout = "dapview",             -- "dapview"（默认）| "panel"（旧版紧凑单窗口）

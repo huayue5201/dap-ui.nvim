@@ -108,6 +108,9 @@ rhs strings, action names, functions, `filetypes` and `cond(F)` conditions.
 ==============================================================================
 5. CONFIGURATION                                           *dap-ui-config*
 
+Form style: prompt = { style = "inline" } (default, single line-anchored float)
+or prompt = { style = "boxes" } (legacy multi-float form).
+
   layout          "dapview" | "panel"
   dapview         { windows, winbar, icons, highlights, keymaps, auto_open,
                     auto_close }

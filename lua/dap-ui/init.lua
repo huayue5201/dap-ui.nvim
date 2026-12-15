@@ -42,6 +42,8 @@ local cfg = {
 	statusline = true,
 	-- 排布：dapview（默认，复刻 nvim-dap-view 的单窗口 + winbar 标签页）| panel（旧版紧凑单窗口）
 	layout = "dapview",
+	-- 表单样式：inline（默认，行下单浮窗多字段行）| boxes（旧版每字段一个输入框）
+	prompt = { style = "inline" },
 	-- dapview 布局配置
 	dapview = nil,
 }
@@ -577,6 +579,13 @@ function M.setup(opts)
 	if opts.terminal then
 		for k, v in pairs(opts.terminal) do
 			cfg.terminal[k] = v
+		end
+	end
+	if type(opts.prompt) == "string" then
+		cfg.prompt.style = opts.prompt
+	elseif type(opts.prompt) == "table" then
+		for k, v in pairs(opts.prompt) do
+			cfg.prompt[k] = v
 		end
 	end
 	vim.api.nvim_set_hl(0, "DapCoreUIInline", { link = "Comment", default = true })

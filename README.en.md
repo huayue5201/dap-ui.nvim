@@ -165,6 +165,18 @@ Limits: `operatorfunc` is a single global slot (another plugin overwriting it br
 
 ## Configuration
 
+Form style (the input UI used by breakpoint forms after picking a type) is configurable:
+
+```lua
+require("dap-ui").setup({
+  prompt = { style = "inline" }, -- default: one float below the current line, one row per field
+  -- prompt = { style = "boxes" }, -- legacy: one bordered input float per field
+})
+```
+
+- `inline` (default): `dap-ui.prompt_lines`, line-anchored single float; Tab moves fields, `<C-s>`/`<CR>` saves, `<Esc>` cancels, closes when the cursor leaves the anchor line.
+- `boxes`: legacy multi-input-box popup (`dap-ui.prompt._open`).
+
 ```lua
 require("dap-ui").setup({
   layout = "dapview",             -- "dapview" (default) | "panel" (legacy compact single window)
