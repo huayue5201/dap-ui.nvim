@@ -1,0 +1,328 @@
+-- dap-ui/dapview/controls.lua
+-- 调试控制按钮的浮动工具条：
+--   * 面板是垂直 split 且右侧有空间 -> 贴在面板右侧外沿（横排）
+--   * 面板占满宽度（默认 below）     -> 贴面板右上角（覆盖第 1 行右侧空白），横排
+--   * 面板宽度不够横排               -> 沿右内沿竖排
+-- 浮窗不占布局空间、不抢焦点（点击动作后回到原窗口）。
+-- 只做窗口/渲染/点击命中，动作回调由 dapview 注入。
+
+local M = {}
+
+local state = {
+	win = nil,
+	buf = nil,
+	panel = nil,
+	positions = nil,
+	handler = nil,
+	refresh = nil,
+	group = nil,
+}
+
+local ns = nil
+local function get_ns()
+	if not ns then
+		ns = vim.api.nvim_create_namespace("dap-ui-controls")
+	end
+	return ns
+end
+
+local CELL = 3 -- 图标 + 两个空格
+local MIN_HORIZONTAL_PANEL_W = 40
+
+--- 纯函数：根据编辑器/面板尺寸算工具条形状。
+---@param editor_w integer
+---@param editor_h integer
+---@param panel_w integer
+---@param panel_h integer
+---@param count integer
+---@return table|nil { orientation, cols, rows, width, height }
+function M.layout(editor_w, editor_h, panel_w, panel_h, count)
+	if type(count) ~= "number" or count <= 0 then
+		return nil
+	end
+	local horizontal_width = 1 + count * CELL
+	if panel_w >= horizontal_width and panel_w >= MIN_HORIZONTAL_PANEL_W then
+		return {
+			orientation = "horizontal",
+			cols = count,
+			rows = 1,
+			width = horizontal_width,
+			height = 1,
+		}
+	end
+	local max_rows = math.max(1, math.min(count, panel_h or count))
+	local cols = math.ceil(count / max_rows)
+	local rows = math.ceil(count / cols)
+	local width = 1 + cols * CELL
+	if panel_w and panel_w < width then
+		-- 面板太窄，宁可少显示几列（最多放到面板宽度内）
+		cols = math.max(1, math.floor((panel_w - 1) / CELL))
+		rows = math.ceil(count / cols)
+		width = 1 + cols * CELL
+		if panel_h and rows > panel_h then
+			return nil
+		end
+	end
+	return {
+		orientation = "vertical",
+		cols = cols,
+		rows = rows,
+		width = width,
+		height = rows,
+	}
+end
+
+--- 纯函数：算浮窗相对编辑器的位置（优先面板右侧外部，否则面板内右上角）。
+function M.place(editor_w, editor_h, panel_row, panel_col, panel_w, panel_h, shape)
+	local right_space = (editor_w or panel_col + panel_w) - (panel_col + panel_w)
+	if right_space >= shape.width then
+		return panel_row, panel_col + panel_w
+	end
+	local row = panel_row
+	local col = panel_col + panel_w - shape.width
+	if col < panel_col then
+		col = panel_col
+	end
+	return row, col
+end
+
+function M.set_handler(fn)
+	state.handler = fn
+end
+
+function M.set_refresh(fn)
+	state.refresh = fn
+end
+
+local function close_win()
+	if state.win and vim.api.nvim_win_is_valid(state.win) then
+		pcall(vim.api.nvim_win_close, state.win, true)
+	end
+	if state.buf and vim.api.nvim_buf_is_valid(state.buf) then
+		pcall(vim.api.nvim_buf_delete, state.buf, { force = true })
+	end
+	state.win = nil
+	state.buf = nil
+	state.panel = nil
+	state.positions = nil
+end
+
+function M.close()
+	close_win()
+end
+
+function M.is_open()
+	return state.win ~= nil and vim.api.nvim_win_is_valid(state.win)
+end
+
+function M.winid()
+	return state.win
+end
+
+function M.bufnr()
+	return state.buf
+end
+
+local function hit_test(row, col)
+	local positions = state.positions or {}
+	for _, p in ipairs(positions) do
+		if p.row == row and col >= p.col_start and col <= p.col_end then
+			return p.idx
+		end
+	end
+	return nil
+end
+
+local function on_click()
+	local m = vim.fn.getmousepos()
+	local row = m and m.winrow or vim.api.nvim_win_get_cursor(0)[1]
+	local col = m and m.wincol or (vim.api.nvim_win_get_cursor(0)[2] + 1)
+	local idx = hit_test(row, col)
+	if not idx then
+		return
+	end
+	local alt = vim.fn.win_getid(vim.fn.winnr("#"))
+	local handler = state.handler
+	if handler then
+		pcall(handler, idx)
+	end
+	-- 点击动作后回到原窗口（不把焦点留在工具条上）
+	if alt and alt > 0 and alt ~= state.win and vim.api.nvim_win_is_valid(alt) then
+		pcall(vim.api.nvim_set_current_win, alt)
+	end
+end
+
+local function on_key()
+	local cur = vim.api.nvim_win_get_cursor(0)
+	local idx = hit_test(cur[1], cur[2] + 1)
+	if idx and state.handler then
+		pcall(state.handler, idx)
+	end
+end
+
+--- 渲染并更新浮窗。opts = { panel_win, items = {{name,icon,hl},...} }
+function M.update(opts)
+	if vim.in_fast_event() then
+		vim.schedule(function()
+			M.update(opts)
+		end)
+		return
+	end
+	local panel = opts and opts.panel_win
+	local items = opts and opts.items or {}
+	if not panel or not vim.api.nvim_win_is_valid(panel) or #items == 0 then
+		close_win()
+		return
+	end
+	local editor_w = vim.o.columns
+	local editor_h = vim.o.lines - (vim.o.cmdheight or 1)
+	local ppos = vim.api.nvim_win_get_position(panel)
+	local prow, pcol = ppos[1], ppos[2]
+	local pwidth = vim.api.nvim_win_get_width(panel)
+	local pheight = vim.api.nvim_win_get_height(panel)
+	local shape = M.layout(editor_w, editor_h, pwidth, pheight, #items)
+	if not shape then
+		close_win()
+		return
+	end
+	local row, col = M.place(editor_w, editor_h, prow, pcol, pwidth, pheight, shape)
+
+	local lines, positions = {}, {}
+	-- 列优先填充：横排时 rows=1 -> 顺序 1..n；竖排时一行一个（或按行数分列）
+	for r = 1, shape.rows do
+		local parts = { " " }
+		local byte_off = 1 -- 0-based：leading space 之后的字节偏移
+		for c = 0, shape.cols - 1 do
+			local idx = c * shape.rows + r
+			local item = items[idx]
+			local start_col = 1 + c * CELL + 1
+			local cell_display_col = start_col
+			if item then
+				local icon = item.icon or "?"
+				positions[#positions + 1] = {
+					row = r,
+					col_start = cell_display_col,
+					col_end = cell_display_col + math.max(0, vim.fn.strdisplaywidth(icon) - 1),
+					idx = idx,
+					byte_start = byte_off,
+					byte_end = byte_off + #icon,
+				}
+				byte_off = byte_off + #icon + 2
+				parts[#parts + 1] = icon .. "  "
+			else
+				byte_off = byte_off + 3
+				parts[#parts + 1] = "   "
+			end
+		end
+		lines[r] = table.concat(parts)
+	end
+
+	local buf = state.buf
+	if not (buf and vim.api.nvim_buf_is_valid(buf)) then
+		buf = vim.api.nvim_create_buf(false, true)
+		vim.bo[buf].buftype = "nofile"
+		vim.bo[buf].bufhidden = "wipe"
+		vim.bo[buf].swapfile = false
+		vim.bo[buf].filetype = "dap-ui-controls"
+		state.buf = buf
+	end
+	vim.bo[buf].modifiable = true
+	vim.api.nvim_buf_set_lines(buf, 0, -1, false, lines)
+	vim.bo[buf].modifiable = false
+
+	local win = state.win
+	if not (win and vim.api.nvim_win_is_valid(win)) then
+		win = vim.api.nvim_open_win(buf, false, {
+			relative = "editor",
+			row = row,
+			col = col,
+			width = shape.width,
+			height = shape.height,
+			style = "minimal",
+			border = "none",
+			focusable = true,
+			zindex = 45,
+			noautocmd = true,
+		})
+		state.win = win
+	else
+		vim.api.nvim_win_set_config(win, {
+			relative = "editor",
+			row = row,
+			col = col,
+			width = shape.width,
+			height = shape.height,
+		})
+		if vim.api.nvim_win_get_buf(win) ~= buf then
+			vim.api.nvim_win_set_buf(win, buf)
+		end
+	end
+	state.panel = panel
+	state.positions = positions
+
+	-- 外观：背景跟 winbar 填充一致；图标按 Control* 高亮
+	pcall(function()
+		vim.wo[win].winhighlight = "Normal:DapViewTabFill"
+		vim.wo[win].wrap = false
+		vim.wo[win].number = false
+		vim.wo[win].relativenumber = false
+		vim.wo[win].cursorline = false
+		vim.wo[win].signcolumn = "no"
+		vim.wo[win].foldcolumn = "0"
+		vim.wo[win].winbar = ""
+		vim.wo[win].statusline = ""
+		vim.wo[win].list = false
+		vim.wo[win].spell = false
+	end)
+	pcall(vim.api.nvim_buf_clear_namespace, buf, get_ns(), 0, -1)
+	for _, p in ipairs(positions) do
+		local item = items[p.idx]
+		if item then
+			pcall(vim.api.nvim_buf_set_extmark, buf, get_ns(), p.row - 1, p.byte_start, {
+				end_col = p.byte_end,
+				hl_group = "DapView" .. (item.hl or "ControlNC"),
+			})
+		end
+	end
+
+	-- 键位（只映射一次也无妨，重复 map 覆盖）
+	pcall(vim.keymap.set, "n", "<LeftMouse>", on_click, { buffer = buf, silent = true, nowait = true })
+	pcall(vim.keymap.set, "n", "<2-LeftMouse>", on_click, { buffer = buf, silent = true, nowait = true })
+	pcall(vim.keymap.set, "n", "<CR>", on_key, { buffer = buf, silent = true, nowait = true })
+	pcall(vim.keymap.set, "n", "q", function()
+		M.close()
+	end, { buffer = buf, silent = true, nowait = true })
+end
+
+function M.update_for(panel_win, items)
+	return M.update({ panel_win = panel_win, items = items })
+end
+
+--- 注册尺寸变化回调（只注册一次；由 dapview.setup 调用）。
+function M.setup(opts)
+	opts = opts or {}
+	state.refresh = opts.refresh or state.refresh
+	if state.group then
+		return
+	end
+	local group = vim.api.nvim_create_augroup("dap-ui-dapview-controls", { clear = true })
+	state.group = group
+	local function trigger()
+		local fn = state.refresh
+		if fn then
+			vim.schedule(function()
+				pcall(fn)
+			end)
+		end
+	end
+	for _, ev in ipairs({ "VimResized", "WinResized", "WinClosed", "WinNew", "TabEnter" }) do
+		vim.api.nvim_create_autocmd(ev, { group = group, callback = trigger })
+	end
+end
+
+M._reset = function()
+	close_win()
+	state.positions = nil
+end
+
+return M

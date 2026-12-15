@@ -16,6 +16,7 @@ local Model = require("dap-ui.panel.model")
 local prompt = require("dap-ui.prompt")
 local repl = require("dap-ui.repl")
 local help_mod = require("dap-ui.dapview.help")
+local controls_mod = require("dap-ui.dapview.controls")
 
 local M = {}
 
@@ -109,7 +110,7 @@ local cfg = {
 		show_keymap_hints = true,
 		separators = { " ", " " },
 		base_sections = DEFAULT_SECTIONS,
-		controls = { enabled = true, position = "right" },
+		controls = { enabled = true, position = "right", mode = "float" },
 	},
 	windows = { size = 0.25, position = "below" },
 	icons = DEFAULT_ICONS,
@@ -965,6 +966,37 @@ local function control_items()
 	return items
 end
 
+local function controls_mode()
+	local c = cfg.winbar.controls or {}
+	if not c.enabled then
+		return "off"
+	end
+	return c.mode or "winbar"
+end
+
+--- 刷新控制条浮窗（layout="dapview" 时由 open/render/WinResized 触发）。
+function M.refresh_controls()
+	if vim.in_fast_event() then
+		vim.schedule(function()
+			pcall(M.refresh_controls)
+		end)
+		return
+	end
+	if controls_mode() ~= "float" or not M.is_open() or not (state.win and vim.api.nvim_win_is_valid(state.win)) then
+		controls_mod.close()
+		return
+	end
+	controls_mod.update({ panel_win = state.win, items = control_items() })
+end
+
+function M.controls_winid()
+	return controls_mod.winid()
+end
+
+function M.controls_bufnr()
+	return controls_mod.bufnr()
+end
+
 --- 当前启用的 section 列表（纯数据，便于单测）。
 function M.section_list()
 	return section_list()
@@ -975,7 +1007,8 @@ function M.winbar_string(current, status)
 	local parts = {}
 	parts[#parts + 1] = winbar_hl("", "TabFill")
 	local controls = cfg.winbar.controls or {}
-	local controls_left = controls.enabled and controls.position == "left"
+	local in_winbar = controls.enabled and (controls.mode or "winbar") ~= "float"
+	local controls_left = in_winbar and controls.position == "left"
 	local function controls_str()
 		local out = {}
 		for i, item in ipairs(control_items()) do
@@ -1019,7 +1052,7 @@ function M.winbar_string(current, status)
 	if type(status) == "string" and status ~= "" then
 		status_str = winbar_hl(" " .. status .. " ", "FrameCurrent")
 	end
-	if controls.enabled and controls.position ~= "left" then
+	if in_winbar and controls.position ~= "left" then
 		local right = {}
 		if status_str ~= "" then
 			right[#right + 1] = status_str
@@ -1061,6 +1094,7 @@ function M.refresh_winbar()
 	else
 		vim.wo[state.win].winbar = ""
 	end
+	M.refresh_controls()
 end
 
 -- 统一走 dap-ui.apply：失败会 notify 错误 + 下一步提示（原则 9：帮用户识别/诊断/恢复）。
@@ -1841,6 +1875,7 @@ function M.close()
 	end
 	local win = state.win
 	state.open = false
+	controls_mod.close()
 	if win and vim.api.nvim_win_is_valid(win) then
 		pcall(vim.api.nvim_win_close, win, true)
 	end
@@ -2345,6 +2380,13 @@ function M.setup(opts, core)
 	end
 	if opts.keymaps then
 		deep_merge(cfg.keymaps, opts.keymaps)
+	end
+	if vim and vim.api then
+		controls_mod.close()
+		controls_mod.set_handler(function(idx)
+			M._on_control(idx)
+		end)
+		controls_mod.setup({ refresh = M.refresh_controls })
 	end
 	return M
 end

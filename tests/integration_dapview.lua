@@ -85,6 +85,16 @@ check(winbar:find("Watches [W]", 1, true) ~= nil, "winbar 有 Watches [W]")
 check(winbar:find("Breakpoints [B]", 1, true) ~= nil, "winbar 有 Breakpoints [B]")
 check(winbar:find("Console [C]", 1, true) ~= nil, "winbar 有 Console [C]")
 check(winbar:find("DapViewTabSelected", 1, true) ~= nil, "选中标签有高亮")
+local cwin = dv.controls_winid()
+check(cwin and vim.api.nvim_win_is_valid(cwin), "控制按钮显示在独立浮窗中")
+if cwin and vim.api.nvim_win_is_valid(cwin) then
+	local cc = vim.api.nvim_win_get_config(cwin)
+	check(cc.relative == "editor", "控制浮窗用相对编辑器的坐标", tostring(cc.relative))
+	local clines = vim.api.nvim_buf_get_lines(dv.controls_bufnr and dv.controls_bufnr() or 0, 0, -1, false)
+	check(#clines >= 1, "控制浮窗有内容")
+	check(winbar:find("_on_control", 1, true) == nil, "float 模式下 winbar 不再重复渲染控制按钮")
+end
+
 
 -- 线程 section：线程行 + 缩进帧行
 vim.api.nvim_set_current_win(win)
