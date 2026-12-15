@@ -144,6 +144,10 @@ end
 --- 纯函数：断点在运行期解析出的位置/命中位置（函数断点同名多位置）。
 --- 返回 { path, line, message, verified, is_hit } 的列表；包含 last_hit 位置（若不重复）。
 function M.instances(bp)
+	-- 行断点的位置就是自身 source:line，再列一行解析位置只是噪声
+	if bp and (bp.kind == "source" or bp.kind == "column") then
+		return {}
+	end
 	local out, seen = {}, {}
 	local lh = bp and bp.last_hit
 	for _, it in ipairs(bp and bp.instances or {}) do

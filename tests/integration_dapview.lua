@@ -189,12 +189,21 @@ check(dv.section() == "breakpoints", "按 B 切到 breakpoints")
 local bp_text = text()
 check(bp_text:find("%.py:2") ~= nil, "断点行是 path:line", bp_text)
 check(bp_text:find("return a + b", 1, true) ~= nil, "断点行带源码")
--- 运行期解析位置实例（函数断点同名多位置）：在断点行下方显示只读子行
+-- 运行期解析位置实例（函数断点同名多位置）：在断点行下方显示只读子行；
+-- 行断点不应出现多余的解析位置子行
 do
 	local ctx = core._ctx()
-	local bp0 = core.snapshot().breakpoints.list[1]
+	local line_bp = core.snapshot().breakpoints.list[1]
+	check(#ctx.breakpoints.store:get(line_bp.id).instances == 0, "行断点不记录实例子行")
+	core.apply({ type = "breakpoint.add", kind = "function", payload = { name = "foo" } })
+	local fn_bp
+	for _, bp in ipairs(core.snapshot().breakpoints.list) do
+		if bp.kind == "function" then
+			fn_bp = bp
+		end
+	end
 	local sid = core.snapshot().sessions[1].id
-	ctx.breakpoints.store:add_instance(bp0.id, {
+	ctx.breakpoints.store:add_instance(fn_bp.id, {
 		session_id = sid,
 		adapter_id = 4242,
 		source = { path = "/tmp/other.py" },
@@ -204,7 +213,9 @@ do
 	local seen_instance = vim.wait(2000, function()
 		return text():find("↳ other.py:9", 1, true) ~= nil
 	end, 20)
-	check(seen_instance, "断点实例子行显示 ↳ other.py:9", text())
+	check(seen_instance, "函数断点实例子行显示 ↳ other.py:9", text())
+	check(text():find("↳ 0.py:2", 1, true) == nil, "行断点不显示自身解析位置子行", text())
+	core.apply({ type = "breakpoint.remove", id = fn_bp.id })
 end
 -- 在断点 section 按 t 启停断点
 local bp_line

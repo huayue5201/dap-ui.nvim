@@ -111,4 +111,16 @@ describe("dap-ui.breakpoint_fields 所有断点类型可编辑", function()
 		assert_eq("y.c:7", bf.instance_text(list2[2]))
 		assert_true(list2[2].is_hit)
 	end)
+
+	it("行断点不生成实例子行", function()
+		local base = {
+			payload = { source = { path = "/a/b.c" }, line = 3 },
+			instances = { { adapter_id = 1, source = { path = "/a/b.c" }, line = 3, verified = true } },
+			last_hit = { adapter_id = 1, path = "/a/b.c", line = 3 },
+		}
+		base.kind = "source"
+		assert_eq(0, #bf.instances(base))
+		base.kind = "column"
+		assert_eq(0, #bf.instances(base))
+	end)
 end)
