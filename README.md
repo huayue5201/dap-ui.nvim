@@ -126,6 +126,42 @@ require("dap-ui.keymaps").apply({
 | `help` | 帮助浮窗 |
 | `enable` / `disable` / `refresh` | 开关 UI 订阅 / 重绘 |
 
+### 停止自动关闭（auto_close）
+
+`dapview` 下默认开启 `auto_close`：会话结束时自动关闭 dapview 窗口并把焦点还给之前的源码窗口：
+
+```lua
+require("dap-ui").setup({
+  dapview = {
+    auto_close = {
+      enabled = true,          -- 总开关
+      on_terminated = true,    -- adapter 发 terminated 时关闭
+      on_exited = false,       -- 进程退出（含自然退出）时关闭；默认关闭以保留退出码/输出
+      on_closed = true,        -- 会话断开/关闭时关闭
+      only_when_idle = true,   -- 还有其它活动会话时不关闭（多会话调试）
+      close_aux = false,       -- 同时关闭 log / stream / 独立 REPL 窗口
+      quit_if_last = false,    -- dapview 是最后一个窗口时：默认保留窗口，true 才退出 Neovim
+      close_when_last = false, -- 用户关掉其它窗口只剩 dapview 时自动关闭（默认不关）
+    },
+  },
+})
+```
+
+### `.` 重复（dot-repeat）
+
+通过 `keymaps.apply` 映射的动作支持 `.` 重复（内部用 `operatorfunc` + `g@_`，不重映射 `.`）：`toggle_breakpoint`、`toggle_breakpoint_enabled`、`delete_breakpoint`、`toggle_column_breakpoint`、`step_over`、`step_into`、`step_out`。也可以给单个映射加 `repeatable = true`。
+
+```lua
+require("dap-ui.keymaps").apply({
+  defaults = false,
+  mappings = {
+    ["<leader>db"] = { action = "toggle_breakpoint", desc = "[D]ap toggle breakpoint" },
+  },
+})
+```
+
+限制：`operatorfunc` 是全局单槽，别的插件覆盖后 `.` 会失效直到再次按该键；`. ` 作用于**当前**光标位置；带表单/选择器的动作不可重复。
+
 ## 配置项
 
 ```lua

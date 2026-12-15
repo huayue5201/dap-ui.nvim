@@ -126,6 +126,42 @@ Call `require("dap-ui.keymaps").refresh()` to re-evaluate conditions (e.g. after
 | `help` | Help float |
 | `enable` / `disable` / `refresh` | Enable/disable UI subscriptions / redraw |
 
+### Auto-close when debugging stops
+
+`dapview` enables `auto_close` by default: when a session ends, dapview closes and focus returns to the previous source window.
+
+```lua
+require("dap-ui").setup({
+  dapview = {
+    auto_close = {
+      enabled = true,          -- master switch
+      on_terminated = true,    -- close when the adapter sends terminated
+      on_exited = false,       -- close when the process exits (disabled to keep exit code/output)
+      on_closed = true,        -- close when the session detaches/closes
+      only_when_idle = true,   -- keep open while other sessions are still active
+      close_aux = false,       -- also close log / stream / standalone REPL windows
+      quit_if_last = false,    -- when dapview is the last window: keep it unless true
+      close_when_last = false, -- close automatically when only dapview windows remain
+    },
+  },
+})
+```
+
+### Dot-repeat with `.`
+
+Actions mapped through `keymaps.apply` support `.` repetition (implemented via `operatorfunc` + `g@_`; `.` itself is not remapped): `toggle_breakpoint`, `toggle_breakpoint_enabled`, `delete_breakpoint`, `toggle_column_breakpoint`, `step_over`, `step_into`, `step_out`. Individual mappings can opt in with `repeatable = true`.
+
+```lua
+require("dap-ui.keymaps").apply({
+  defaults = false,
+  mappings = {
+    ["<leader>db"] = { action = "toggle_breakpoint", desc = "[D]ap toggle breakpoint" },
+  },
+})
+```
+
+Limits: `operatorfunc` is a single global slot (another plugin overwriting it breaks `.` until the mapping is used again); the dot-repeated action runs at the **current** cursor position; interactive actions (forms/pickers) are not repeatable.
+
 ## Configuration
 
 ```lua

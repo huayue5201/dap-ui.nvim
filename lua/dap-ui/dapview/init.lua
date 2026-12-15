@@ -175,6 +175,21 @@ local cfg = {
 	keymaps = DEFAULT_KEYMAPS,
 	auto_open = true,
 	highlights = {},
+	auto_close = {
+		enabled = true,
+		-- 哪类会话结束算"停止调试"：adapter 的 terminated / 进程 exited / 会话断开 closed
+		on_terminated = true,
+		on_exited = false,
+		on_closed = true,
+		-- 还有其它活动会话时不关（多会话调试）
+		only_when_idle = true,
+		-- 同时关闭 log / stream / 独立 REPL 窗口
+		close_aux = false,
+		-- 自动关闭时若 dapview 是最后一个窗口：默认保留窗口，设为 true 才退出 Neovim
+		quit_if_last = false,
+		-- 用户关掉其它窗口、只剩 dapview 时：是否自动关闭（默认不关）
+		close_when_last = false,
+	},
 }
 
 local shared = {
@@ -2424,6 +2439,115 @@ local function console_flush()
 	state.model:console_append_batch(items)
 end
 
+local function other_active_sessions(except_id)
+	for _, info in ipairs(state.core.sessions()) do
+		if info.id ~= except_id then
+			local p = info.phase
+			if p ~= "detached" and p ~= "terminated" and p ~= "exited" then
+				return true
+			end
+		end
+	end
+	return false
+end
+
+--- 当前 tab 里除 dapview 窗口外没有普通窗口（浮窗不算）。
+local function only_dapview_windows_left()
+	if not M.is_open() then
+		return false
+	end
+	local dap_wins = {}
+	for _, v in ipairs(views) do
+		if view_is_open(v) then
+			dap_wins[v.win] = true
+		end
+	end
+	local total = 0
+	for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+		local ok, conf = pcall(vim.api.nvim_win_get_config, win)
+		if ok and conf.relative == "" then
+			total = total + 1
+			if not dap_wins[win] then
+				return false
+			end
+		end
+	end
+	return total > 0
+end
+
+local function close_aux_windows()
+	pcall(function()
+		require("dap-ui.logview").close()
+	end)
+	pcall(function()
+		require("dap-ui.stream").close_all()
+	end)
+	pcall(function()
+		require("dap-ui.repl").close()
+	end)
+end
+
+--- 返回 true 表示该事件已被自动关闭逻辑处理（不再走默认的"切到 Console 保留面板"）。
+local function maybe_auto_close(event, payload)
+	local ac = cfg.auto_close
+	if type(ac) ~= "table" or not ac.enabled then
+		return false
+	end
+	if payload and payload.reason == "restart" then
+		return false
+	end
+	if event == "session.terminated" and not ac.on_terminated then
+		return false
+	end
+	if event == "session.exited" and not ac.on_exited then
+		return false
+	end
+	if event == "session.closed" and not ac.on_closed then
+		return false
+	end
+	if ac.only_when_idle ~= false then
+		local sid = payload and payload.session_id
+		if other_active_sessions(sid) then
+			return false
+		end
+	end
+	if not M.is_open() then
+		return true
+	end
+	local only = only_dapview_windows_left()
+	if only and not ac.quit_if_last then
+		return false
+	end
+	if ac.close_aux then
+		close_aux_windows()
+	end
+	if only then
+		M.close()
+		vim.schedule(function()
+			pcall(vim.cmd, "q")
+		end)
+		return true
+	end
+	M.close()
+	return true
+end
+
+local function on_win_closed()
+	local ac = cfg.auto_close
+	if type(ac) ~= "table" or not ac.close_when_last then
+		return
+	end
+	if not only_dapview_windows_left() then
+		return
+	end
+	local tabs = vim.api.nvim_list_tabpages()
+	if #tabs > 1 then
+		pcall(vim.cmd, "tabclose")
+	else
+		pcall(vim.cmd, "q")
+	end
+end
+
 function M.on_event(event, payload)
 	if vim.in_fast_event() then
 		vim.schedule(function()
@@ -2446,6 +2570,9 @@ function M.on_event(event, payload)
 		state.model:reset({ keep_thread = true })
 		M.render()
 	elseif event == "session.exited" then
+		if maybe_auto_close(event, payload) then
+			return
+		end
 		local code = payload and payload.exit_code
 		local suffix = code ~= nil and ("（exit code " .. tostring(code) .. "）") or ""
 		state.model:console_append("── debuggee exited" .. suffix .. " ──", "console")
@@ -2498,6 +2625,9 @@ function M.on_event(event, payload)
 		M.switch_section("console")
 		M.render()
 	elseif event == "session.terminated" or event == "session.closed" then
+		if maybe_auto_close(event, payload) then
+			return
+		end
 		state.model:reset()
 		if event == "session.terminated" then
 			if not shared.status or shared.status == "Running" or shared.status == "Paused" then
@@ -2941,6 +3071,9 @@ function M.setup(opts, core)
 	if opts.winbar then
 		deep_merge(cfg.winbar, opts.winbar)
 	end
+	if type(opts.auto_close) == "table" then
+		deep_merge(cfg.auto_close, opts.auto_close)
+	end
 	if opts.windows then
 		deep_merge(cfg.windows, opts.windows)
 	end
@@ -2960,6 +3093,16 @@ function M.setup(opts, core)
 					define_hl(cfg.highlights, true)
 				end,
 				desc = "dap-view: recompute highlight fallbacks on ColorScheme",
+			})
+		end
+		local ok2, autogroup = pcall(vim.api.nvim_create_augroup, "dap-ui-dapview-autoclose", { clear = true })
+		if ok2 then
+			vim.api.nvim_create_autocmd({ "WinClosed", "TabClosed" }, {
+				group = autogroup,
+				callback = function()
+					vim.schedule(on_win_closed)
+				end,
+				desc = "dap-view: close when only dap-view windows remain",
 			})
 		end
 	end

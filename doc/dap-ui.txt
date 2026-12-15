@@ -106,7 +106,8 @@ rhs strings, action names, functions, `filetypes` and `cond(F)` conditions.
 5. CONFIGURATION                                           *dap-ui-config*
 
   layout          "dapview" | "panel"
-  dapview         { windows, winbar, icons, highlights, keymaps, auto_open }
+  dapview         { windows, winbar, icons, highlights, keymaps, auto_open,
+                    auto_close }
 
   signs           { enabled, load_buffers, icons, icons.kinds, priority,
                     highlights, line_highlight, vtext }
@@ -129,6 +130,19 @@ Example `signs` customization:
     },
   })
 <
+`auto_close` (dapview): `{ enabled = true, on_terminated = true,
+on_exited = false, on_closed = true, only_when_idle = true,
+close_aux = false, quit_if_last = false, close_when_last = false }`.
+Closes the dapview window when the last session ends; `only_when_idle` keeps
+it open while other sessions are active; `quit_if_last` controls whether the
+last window is allowed to exit Neovim; `close_when_last` closes dapview when
+other windows are closed and only dapview windows remain.
+
+Dot-repeat: `keymaps.apply` wraps these actions for `.` (via `operatorfunc` +
+`g@_`): `toggle_breakpoint`, `toggle_breakpoint_enabled`, `delete_breakpoint`,
+`toggle_column_breakpoint`, `step_over`, `step_into`, `step_out`. Individual
+mappings can set `repeatable = true/false`.
+
 Methods: `setup`, `enable`, `disable`, `toggle`, `refresh`, `status`,
 `hover`, `repl`, `prompt`, `apply`, `register_section`, `open_stream`,
 `streams`, `help`, `load_launch_json`, `edit_breakpoint`, `exceptions`,

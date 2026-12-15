@@ -63,6 +63,16 @@ M.actions = {
 	step_into_target = function()
 		return require("dap-ui").step_into_target()
 	end,
+	--- 断点启停 / 删除 / 列断点（供可重复键位使用；与 :DapCoreUI breakpoint 系列同一实现）
+	toggle_breakpoint_enabled = function()
+		return require("dap-ui.commands").toggle_at_cursor()
+	end,
+	delete_breakpoint = function()
+		return require("dap-ui.commands").delete_at_cursor()
+	end,
+	toggle_column_breakpoint = function()
+		return require("dap-ui.commands").column_breakpoint(false)
+	end,
 	pause = function()
 		local _, err = core().apply({ type = "session.pause" })
 		return notify_err(err)
@@ -260,6 +270,7 @@ local function apply_to_buf(spec, bufnr)
 		buffer = bufnr,
 		desc = spec.desc,
 		silent = true,
+		expr = spec.expr,
 	})
 	spec.applied[bufnr] = true
 end
@@ -316,6 +327,39 @@ local function wrap(fn)
 	end
 end
 
+--- 支持 `.` 重复的动作（光标相关的无交互动作）。
+-- dot-repeat 通过 operatorfunc + `g@` 实现：触发时把动作记下来，并让 Neovim
+-- 记录一次 operator 调用，之后 `.` 会再次回调 M._repeat()。
+M.repeatable_actions = {
+	toggle_breakpoint = true,
+	toggle_breakpoint_enabled = true,
+	delete_breakpoint = true,
+	toggle_column_breakpoint = true,
+	step_over = true,
+	step_into = true,
+	step_out = true,
+}
+
+local repeat_fn = nil
+
+function M._repeat()
+	if not repeat_fn then
+		return
+	end
+	local ok, err = pcall(repeat_fn)
+	if not ok then
+		vim.notify("dap: " .. tostring(err), vim.log.levels.ERROR)
+	end
+end
+
+local function repeatable(fn)
+	return function()
+		repeat_fn = fn
+		vim.go.operatorfunc = "v:lua.require'dap-ui.keymaps'._repeat"
+		return "g@_"
+	end
+end
+
 --- 重新评估所有带 filetypes / cond 的键位（条件由真变假时移除，由假变真时补上）。
 -- 项目类型等外部状态变化后可调用。
 function M.refresh()
@@ -344,7 +388,12 @@ local function resolve_mapping(lhs, def)
 	if type(def) == "string" then
 		local fn = M.actions[def]
 		assert(fn, "unknown dap-ui keymap action: " .. tostring(def))
-		return { fn = fn, desc = "dap: " .. def, modes = "n" }
+		return {
+			fn = fn,
+			repeatable = M.repeatable_actions[def] and true or false,
+			desc = "dap: " .. def,
+			modes = "n",
+		}
 	end
 	assert(
 		type(def) == "table",
@@ -355,9 +404,12 @@ local function resolve_mapping(lhs, def)
 		fn = M.actions[def.action]
 	end
 	assert(fn, "unknown dap-ui keymap action: " .. tostring(def.action or lhs))
+	local is_repeat = (def.repeatable ~= nil and def.repeatable)
+		or (def.repeatable == nil and def.action and M.repeatable_actions[def.action])
 	return {
 		fn = type(fn) == "function" and fn or nil,
 		raw_rhs = type(fn) == "string" and fn or nil,
+		repeatable = is_repeat and type(fn) == "function",
 		desc = def.desc or ("dap: " .. tostring(def.action or "mapping")),
 		filetypes = def.filetypes,
 		cond = def.cond,
@@ -389,7 +441,16 @@ function M.apply(opts)
 	for lhs, def in pairs(mappings) do
 		local resolved = resolve_mapping(lhs, def)
 		local lhs_final = type(lhs) == "string" and lhs:gsub("<leader>", vim.g.mapleader or "\\") or lhs
-		local wrapped = resolved.raw_rhs or wrap(resolved.fn)
+		local wrapped
+		local expr = false
+		if resolved.raw_rhs then
+			wrapped = resolved.raw_rhs
+		elseif resolved.repeatable then
+			wrapped = repeatable(resolved.fn)
+			expr = true
+		else
+			wrapped = wrap(resolved.fn)
+		end
 		-- 同一 lhs 的旧条件键位先撤掉（全局映射则由 vim.keymap.set 覆盖）
 		drop_spec_lhs(lhs_final)
 		local is_conditional = resolved.filetypes ~= nil or resolved.cond ~= nil
@@ -397,6 +458,7 @@ function M.apply(opts)
 			local spec = {
 				lhs = lhs_final,
 				rhs = wrapped,
+				expr = expr,
 				desc = resolved.desc,
 				filetypes = resolved.filetypes,
 				cond = resolved.cond,
@@ -405,7 +467,7 @@ function M.apply(opts)
 			}
 			new_specs[#new_specs + 1] = spec
 		else
-			vim.keymap.set("n", lhs_final, wrapped, { desc = resolved.desc, silent = true })
+			vim.keymap.set("n", lhs_final, wrapped, { desc = resolved.desc, silent = true, expr = expr })
 		end
 		out[lhs_final] = resolved.desc
 	end
