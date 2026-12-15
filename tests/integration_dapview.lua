@@ -116,6 +116,29 @@ end, 20)
 local threads_text = text()
 check(threads_text:find("MainThread", 1, true) ~= nil, "显示线程名")
 check(threads_text:find("\t", 1, true) ~= nil, "帧行用 tab 缩进", threads_text)
+check(
+	threads_text:find("\t" .. dv.cfg.icons.frame_current .. " add", 1, true) ~= nil,
+	"当前帧前面有 ▶ 标记且占独立列",
+	threads_text
+)
+local bad_frame
+local icon = dv.cfg.icons.frame_current
+for line in threads_text:gmatch("[^\n]+") do
+	if line:sub(1, 1) == "\t" then
+		if not (line:find("^\t" .. vim.pesc(icon) .. " ", 1) or line:find("^\t  ", 1)) then
+			bad_frame = line
+		end
+	end
+end
+check(bad_frame == nil, "其他帧与当前帧内容对齐", bad_frame or threads_text)
+local ns = vim.api.nvim_get_namespaces()["dapview"]
+local has_line_hl = false
+for _, m in ipairs(vim.api.nvim_buf_get_extmarks(dv.bufnr(), ns, 0, -1, { details = true })) do
+	if m[4] and m[4].line_hl_group == "DapViewFrameCurrent" then
+		has_line_hl = true
+	end
+end
+check(has_line_hl, "当前帧有背景高亮 extmark", threads_text)
 check(threads_text:find("%.py:%d+") ~= nil, "帧行带 path:line", threads_text)
 check(
 	threads_text:find(dv.cfg.icons.pause .. " MainThread", 1, true) ~= nil,

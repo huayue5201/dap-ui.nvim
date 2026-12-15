@@ -40,6 +40,7 @@ local DEFAULT_ICONS = {
 	negate = " ",
 	pause = "",
 	play = "",
+	frame_current = "▶",
 	run_last = "",
 	step_back = "",
 	step_into = "",
@@ -439,6 +440,11 @@ end
 -- 渲染
 ------------------------------------------------------------------
 
+local function add_extmark(idx, opts)
+	state.pending_extmarks = state.pending_extmarks or {}
+	state.pending_extmarks[#state.pending_extmarks + 1] = { idx, opts }
+end
+
 local function set_lines(buf, lines, hls)
 	vim.bo[buf].modifiable = true
 	vim.api.nvim_buf_set_lines(buf, 0, -1, false, lines)
@@ -453,6 +459,10 @@ local function set_lines(buf, lines, hls)
 			vim.api.nvim_buf_add_highlight(buf, get_ns(), g, l, c1 or 0, c2 == nil and -1 or c2)
 		end
 	end
+	for _, m in ipairs(state.pending_extmarks or {}) do
+		vim.api.nvim_buf_set_extmark(buf, get_ns(), m[1], 0, m[2])
+	end
+	state.pending_extmarks = {}
 end
 
 local function empty_view(message)
@@ -738,7 +748,7 @@ local function render_breakpoints()
 			meta[#meta + 1] = "log: " .. tostring(bp.payload.log_message)
 		end
 		if #meta > 0 then
-			vim.api.nvim_buf_set_extmark(state.buf, get_ns(), idx, 0, {
+			add_extmark(idx, {
 				virt_text = { { table.concat(meta, "  "), "DapViewVirtualText" } },
 				virt_text_pos = "eol",
 			})
@@ -789,10 +799,16 @@ local function render_threads()
 						local rpath = path and rel_path(path) or ""
 						local name_part = tostring(f.name or "")
 						local lnum = tostring(f.line or "")
-						local text = "\t" .. name_part .. "\t" .. rpath .. ":" .. lnum
+						local selected = f.id == model.selected_frame
+						local icon = selected and (cfg.icons.frame_current or "") or ""
+						local marker = selected and (icon ~= "" and (icon .. " ") or "  ") or "  "
+						local text = "\t" .. marker .. name_part .. "\t" .. rpath .. ":" .. lnum
 						local fidx = #lines
 						lines[#lines + 1] = text
-						local nstart = 1
+						if selected and #icon > 0 then
+							hls[#hls + 1] = { fidx, 1, 1 + #icon, "DapViewThreadStopped" }
+						end
+						local nstart = 1 + #marker
 						local nend = nstart + #name_part
 						local pstart = nend + 1
 						local pend = pstart + #rpath
@@ -801,10 +817,8 @@ local function render_threads()
 							hls[#hls + 1] = { fidx, pstart, pend, "DapViewPath" }
 						end
 						hls[#hls + 1] = { fidx, pend, pend + 1 + #lnum, "DapViewLineNumber" }
-						if f.id == model.selected_frame then
-							vim.api.nvim_buf_set_extmark(state.buf, get_ns(), fidx, 0, {
-								line_hl_group = "DapViewFrameCurrent",
-							})
+						if selected then
+							add_extmark(fidx, { line_hl_group = "DapViewFrameCurrent" })
 						end
 						state.rows[fidx + 1] = { kind = "frame", frame = f, thread_id = t.id }
 					end
