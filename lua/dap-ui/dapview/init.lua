@@ -117,6 +117,7 @@ local DEFAULT_KEYMAPS = {
 		toggle_breakpoint = "i",
 		set_condition = "s",
 		set_log_message = "m",
+		edit_breakpoint = "e",
 		jump_to_breakpoint = { "<CR>", "<2-LeftMouse>" },
 	},
 	console = { clear = "c", copy_value = "y", filter = "/" },
@@ -774,49 +775,58 @@ local function render_breakpoints()
 		empty_view("No breakpoints")
 		return
 	end
+	local bfields = require("dap-ui.breakpoint_fields")
 	local bps = {}
 	for _, bp in ipairs(list) do
-		if bp.payload and bp.payload.source and bp.payload.line then
-			bps[#bps + 1] = bp
+		bps[#bps + 1] = bp
+	end
+	local function sort_key(bp)
+		local p = bp.payload or {}
+		local src = p.source or {}
+		if src.path and p.line then
+			return "0:" .. tostring(src.path) .. ":" .. string.format("%09d", p.line) .. ":" .. tostring(p.column or 0)
 		end
+		return "1:" .. tostring(bp.kind) .. ":" .. string.format("%09d", bp.id or 0)
 	end
 	table.sort(bps, function(a, b)
-		local pa, pb = tostring(a.payload.source.path or ""), tostring(b.payload.source.path or "")
-		if pa == pb then
-			return (a.payload.line or 0) < (b.payload.line or 0)
-		end
-		return pa < pb
+		return sort_key(a) < sort_key(b)
 	end)
-	if #bps == 0 then
-		empty_view("No breakpoints")
-		return
-	end
 	local lines, hls = {}, {}
 	for _, bp in ipairs(bps) do
-		local path = bp.payload.source.path or ""
-		local rpath = rel_path(path)
-		local lnum = bp.payload.line
-		local src = buffer_line(vim.fn.bufnr(path), lnum) or ""
-		local status_icon = bp.enabled == false and cfg.icons.disabled
-			or (bp.status == "verified" and cfg.icons.breakpoint or cfg.icons.pending)
-		local text = rpath .. ":" .. tostring(lnum) .. "\t" .. src
+		local p = bp.payload or {}
+		local path = p.source and p.source.path or nil
+		local lnum = path and p.line or nil
+		local src = (path and buffer_line(vim.fn.bufnr(path), lnum)) or nil
+		local text
 		local idx = #lines
-		lines[#lines + 1] = text
-		local p_end = #rpath
-		hls[#hls + 1] = { idx, 0, p_end, "DapViewPath" }
-		hls[#hls + 1] = { idx, p_end, p_end + 1 + #tostring(lnum), "DapViewLineNumber" }
+		lines[#lines + 1] = ""
+		if path and lnum then
+			local rpath = rel_path(path)
+			local where = rpath .. ":" .. tostring(lnum) .. (p.column and (":" .. tostring(p.column)) or "")
+			text = where .. "\t" .. (src or "")
+			local p_end = #rpath
+			hls[#hls + 1] = { idx, 0, p_end, "DapViewPath" }
+			hls[#hls + 1] = { idx, p_end, #where, "DapViewLineNumber" }
+		else
+			text = bfields.describe(bp)
+			hls[#hls + 1] = { idx, 0, #text, "DapViewFileName" }
+		end
 		if bp.enabled == false then
 			hls[#hls + 1] = { idx, 0, #text, "DapViewVirtualText" }
 		end
+		lines[idx + 1] = text
 		local meta = {}
-		if bp.payload.condition then
-			meta[#meta + 1] = "condition: " .. tostring(bp.payload.condition)
+		if p.condition then
+			meta[#meta + 1] = "condition: " .. tostring(p.condition)
 		end
-		if bp.payload.hit_condition then
-			meta[#meta + 1] = "hit: " .. tostring(bp.payload.hit_condition)
+		if p.hit_condition then
+			meta[#meta + 1] = "hit: " .. tostring(p.hit_condition)
 		end
-		if bp.payload.log_message then
-			meta[#meta + 1] = "log: " .. tostring(bp.payload.log_message)
+		if p.log_message then
+			meta[#meta + 1] = "log: " .. tostring(p.log_message)
+		end
+		if (bp.hit_count or 0) > 0 then
+			meta[#meta + 1] = "×" .. tostring(bp.hit_count)
 		end
 		if #meta > 0 then
 			add_extmark(idx, {
@@ -1832,6 +1842,11 @@ local function attach_section_keys(buf)
 		map(buf, "n", cfg.keymaps.breakpoints.set_log_message, function()
 			breakpoint_patch("log_message", "Log message")
 		end, "dap-view: logpoint")
+		if cfg.keymaps.breakpoints.edit_breakpoint then
+			map(buf, "n", cfg.keymaps.breakpoints.edit_breakpoint, function()
+				M.edit_breakpoint()
+			end, "dap-view: edit breakpoint")
+		end
 	elseif state.section == "exceptions" then
 		map(buf, "n", cfg.keymaps.exceptions.toggle_filter, toggle_exception, "dap-view: toggle exception breakpoint")
 		map(buf, "n", cfg.keymaps.exceptions.set_condition, set_exception_condition, "dap-view: exception condition")
@@ -2448,28 +2463,17 @@ function M.edit_breakpoint(bp)
 	if not bp then
 		return false
 	end
-	local payload = bp.payload or {}
+	local bfields = require("dap-ui.breakpoint_fields")
+	local fields, values = bfields.fields(bp)
 	prompt.open({
-		title = "Edit breakpoint " .. tostring(payload.line or ""),
-		fields = {
-			{ key = "condition", label = "Condition", kind = "text", default = "" },
-			{ key = "hit_condition", label = "Hit condition", kind = "text", default = "" },
-			{ key = "log_message", label = "Log message", kind = "text", default = "" },
-		},
-		values = {
-			condition = tostring(payload.condition or ""),
-			hit_condition = tostring(payload.hit_condition or ""),
-			log_message = tostring(payload.log_message or ""),
-		},
-		on_submit = function(values)
-			local patch, unset = {}, {}
-			for _, key in ipairs({ "condition", "hit_condition", "log_message" }) do
-				local v = values[key]
-				if v and v ~= "" then
-					patch[key] = v
-				else
-					unset[#unset + 1] = key
-				end
+		title = "Edit breakpoint " .. tostring(bp.kind) .. " #" .. tostring(bp.id),
+		fields = fields,
+		values = values,
+		on_submit = function(v)
+			local patch, unset, perr = bfields.patch(bp, v)
+			if perr then
+				vim.notify("dap-ui: " .. perr, vim.log.levels.WARN)
+				return
 			end
 			apply_intent({ type = "breakpoint.patch", id = bp.id, payload = patch, unset = unset })
 			M.render()

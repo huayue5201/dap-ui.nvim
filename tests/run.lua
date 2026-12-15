@@ -127,6 +127,7 @@ for _, spec in ipairs({
 	"spec_ui_watch",
 	"spec_ux",
 	"spec_launch_order",
+	"spec_breakpoint_fields",
 }) do
 	print("# " .. spec)
 	dofile(here .. "/" .. spec .. ".lua")

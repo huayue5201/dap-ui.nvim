@@ -554,29 +554,17 @@ function M.edit_breakpoint(bp)
 		vim.notify("dap-ui: cursor is not on a breakpoint row", vim.log.levels.INFO)
 		return
 	end
-	local p = bp.payload or {}
-	local fields = {
-		{ key = "condition", label = "Condition", default = "" },
-		{ key = "hit_condition", label = "Hit count (hitCondition)", default = "" },
-		{ key = "log_message", label = "Log message (logMessage)", default = "" },
-	}
+	local bfields = require("dap-ui.breakpoint_fields")
+	local fields, values = bfields.fields(bp)
 	prompt._open({
 		title = "Edit breakpoint " .. tostring(bp.kind) .. " #" .. tostring(bp.id),
 		fields = fields,
-		values = {
-			condition = p.condition or "",
-			hit_condition = p.hit_condition or "",
-			log_message = p.log_message or "",
-		},
-		on_submit = function(values)
-			local patch, unset = {}, {}
-			for _, key in ipairs({ "condition", "hit_condition", "log_message" }) do
-				local v = values[key]
-				if v and v ~= "" then
-					patch[key] = v
-				else
-					unset[#unset + 1] = key
-				end
+		values = values,
+		on_submit = function(v)
+			local patch, unset, perr = bfields.patch(bp, v)
+			if perr then
+				vim.notify("dap-ui: " .. perr, vim.log.levels.WARN)
+				return
 			end
 			local ok, res =
 				pcall(ui_core().apply, { type = "breakpoint.patch", id = bp.id, payload = patch, unset = unset })

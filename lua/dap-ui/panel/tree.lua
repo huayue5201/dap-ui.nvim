@@ -347,8 +347,7 @@ function M.rows(st)
 		local bp_render = function(bp)
 			local ok, text = pcall(function()
 				local p = bp.payload or {}
-				local src = p.source or {}
-				local where = src.path and (basename(src.path) .. ":" .. tostring(p.line or "?")) or tostring(bp.kind)
+				local where = require("dap-ui.breakpoint_fields").describe(bp)
 				local flags = {}
 				if bp.enabled == false then
 					table.insert(flags, "disabled")
