@@ -636,8 +636,13 @@ function M.setup(opts)
 end
 
 --- 求值光标下的表达式（只读：不改变任何 core 状态）。
-function M.hover(expression)
-	return hover.hover({ core = ui_core(), expression = expression, enabled = cfg.hover.enabled })
+function M.hover(expression, opts)
+	return hover.hover({
+		core = ui_core(),
+		expression = expression,
+		enabled = cfg.hover.enabled,
+		fallback = opts and opts.fallback,
+	})
 end
 
 --- REPL：求值一个表达式并把结果放进面板的输出 section。

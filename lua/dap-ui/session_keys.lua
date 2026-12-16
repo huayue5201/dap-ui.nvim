@@ -37,7 +37,7 @@ local function step_frame(delta)
 	model:_changed()
 end
 
----@param opts? { keys?: string[][], step_keys?: string[], hover?: boolean, step?: boolean, disable_lsp?: boolean, on_activate?: fun(), on_release?: fun() }
+---@param opts? { keys?: string[][], step_keys?: string[], hover?: boolean, step?: boolean, disable_lsp?: boolean, force_lsp_key?: string?, on_activate?: fun(), on_release?: fun() }
 function M.setup(opts)
 	opts = opts or {}
 	local override_keys = opts.override_keys or { "K", "[d", "]d" }
@@ -45,6 +45,13 @@ function M.setup(opts)
 	local run_to_cursor_key = opts.run_to_cursor_key
 	if run_to_cursor_key == nil then
 		run_to_cursor_key = "<S-Right>"
+	end
+	local force_lsp_key = opts.force_lsp_key
+	if force_lsp_key == nil then
+		force_lsp_key = "<leader>dK"
+	end
+	if force_lsp_key == "" then
+		force_lsp_key = nil
 	end
 	local hover_desc = "[D]ap [H]over"
 	local hover = opts.hover ~= false
@@ -54,6 +61,10 @@ function M.setup(opts)
 	local saved_buffers = {}
 	local active = {}
 	local overridden = false
+
+	local function lhs_of(key)
+		return vim.api.nvim_replace_termcodes(key, true, true, true)
+	end
 
 	local function restore_map(map)
 		local o = {
@@ -75,8 +86,9 @@ function M.setup(opts)
 	end
 
 	local function save_global(key)
+		local lhs = lhs_of(key)
 		for _, map in ipairs(vim.api.nvim_get_keymap("n")) do
-			if map.lhs == key then
+			if map.lhs == lhs then
 				saved_globals[key] = map
 				pcall(vim.keymap.del, "n", key)
 				break
@@ -85,9 +97,10 @@ function M.setup(opts)
 	end
 
 	local function save_buffers(key)
+		local lhs = lhs_of(key)
 		for _, buf in ipairs(vim.api.nvim_list_bufs()) do
 			for _, map in ipairs(vim.api.nvim_buf_get_keymap(buf, "n")) do
-				if map.lhs == key then
+				if map.lhs == lhs then
 					table.insert(saved_buffers, map)
 					pcall(vim.api.nvim_buf_del_keymap, buf, "n", key)
 				end
@@ -106,11 +119,38 @@ function M.setup(opts)
 		saved_globals = {}
 	end
 
+	-- 调用会话开始前保存的原 K 映射（buffer-local 优先，其次 global）；没有则退回 LSP hover。
+	local function lsp_hover()
+		local lhs = lhs_of("K")
+		local buf = vim.api.nvim_get_current_buf()
+		local map
+		for _, m in ipairs(saved_buffers) do
+			if m.lhs == lhs and m.buffer == buf then
+				map = m
+				break
+			end
+		end
+		map = map or saved_globals.K
+		if map and map.callback then
+			pcall(map.callback)
+		elseif map and map.rhs and map.rhs ~= "" then
+			vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes(map.rhs, true, false, true), "m", false)
+		else
+			pcall(vim.lsp.buf.hover)
+		end
+	end
+
 	local function set_dap_keys()
 		if hover then
 			vim.keymap.set("n", "K", function()
-				ui().hover()
+				ui().hover(nil, { fallback = lsp_hover })
 			end, { silent = true, desc = hover_desc })
+			if force_lsp_key then
+				vim.keymap.set("n", force_lsp_key, function()
+					require("dap-ui.hover").close()
+					lsp_hover()
+				end, { silent = true, desc = "[D]ap force LSP hover" })
+			end
 		end
 		vim.keymap.set("n", "[d", function()
 			step_frame(-1)
@@ -172,6 +212,10 @@ function M.setup(opts)
 		if run_to_cursor_key and run_to_cursor_key ~= "" then
 			save_global(run_to_cursor_key)
 		end
+		if hover and force_lsp_key then
+			save_global(force_lsp_key)
+			save_buffers(force_lsp_key)
+		end
 		set_dap_keys()
 	end
 
@@ -196,6 +240,9 @@ function M.setup(opts)
 		end
 		if run_to_cursor_key and run_to_cursor_key ~= "" then
 			pcall(vim.keymap.del, "n", run_to_cursor_key)
+		end
+		if hover and force_lsp_key then
+			pcall(vim.keymap.del, "n", force_lsp_key)
 		end
 		for _, buf in ipairs(vim.api.nvim_list_bufs()) do
 			for _, map in ipairs(vim.api.nvim_buf_get_keymap(buf, "n")) do

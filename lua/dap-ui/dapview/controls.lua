@@ -1,7 +1,7 @@
 -- dap-ui/dapview/controls.lua
 -- 调试控制按钮的浮动工具条：
---   * 放在面板窗口外面，紧挨面板边框：右外侧 -> 左外侧 -> 上外侧 -> 下外侧
---   * 四周都没空间（例如面板占满编辑器）才退回面板内右上角
+--   * 固定贴右侧：右外侧 -> 上方 -> 下方；都没空间才退回面板内右上角
+--   * 右侧有别的窗口（侧边栏）时强制竖排，贴在面板右内沿，不越到左侧
 --   * 面板宽度不够横排 -> 沿右内沿竖排
 -- 浮窗不占布局空间、不抢焦点（点击动作后回到原窗口）。
 -- 只做窗口/渲染/点击命中，动作回调由 dapview 注入。
@@ -77,7 +77,7 @@ function M.layout(editor_w, editor_h, panel_w, panel_h, count, force_vertical)
 end
 
 --- 纯函数：算浮窗相对编辑器的位置。
---- 优先放到面板窗口外、紧挨面板边框：右侧 -> 左侧 -> 上方 -> 下方 -> 面板内右上角。
+--- 固定右侧：右侧外侧 -> 上方 -> 下方 -> 面板内右上角。
 function M.place(editor_w, editor_h, panel_row, panel_col, panel_w, panel_h, shape, right_sidebar, winbar_h)
 	local ew = editor_w or (panel_col + panel_w)
 	local eh = editor_h or (panel_row + panel_h)
@@ -106,9 +106,6 @@ function M.place(editor_w, editor_h, panel_row, panel_col, panel_w, panel_h, sha
 	end
 	if right_space >= w then
 		return top, panel_col + panel_w
-	end
-	if panel_col >= w then
-		return top, panel_col - w
 	end
 	-- 上方放置：再上移一格，避开窗口之间的边框/状态线
 	if panel_row - h - 1 >= 0 then

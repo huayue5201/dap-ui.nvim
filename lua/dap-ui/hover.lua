@@ -8,25 +8,22 @@ local util = require("dap-ui.util")
 
 local M = {}
 
---- 一行文本里，光标列所在的"词"（用 vim 的 keyword 规则，不依赖 treesitter）。
----@return string?
-function M.word_at(line, col)
+local function is_kw(c)
+	return c ~= "" and c:match("[%w_%.\192-\255]") ~= nil
+end
+
+--- 光标列所在词的起止（0-based，e 为开区间）；不是词返回 nil。
+local function word_span(line, col)
 	if type(line) ~= "string" then
 		return nil
 	end
-	-- col 是 0-based 字节列
 	if col < 0 or col > #line then
 		return nil
 	end
-	local function is_kw(c)
-		return c ~= "" and c:match("[%w_%.\192-\255]") ~= nil
-	end
 	local s, e = col, col
-	-- col 处的字符属于词才算（光标在词尾也认）
 	if not is_kw(line:sub(col + 1, col + 1)) then
 		if col > 0 and is_kw(line:sub(col, col)) then
-			s = col - 1
-			e = col - 1
+			s, e = col - 1, col - 1
 		else
 			return nil
 		end
@@ -41,7 +38,56 @@ function M.word_at(line, col)
 	if text == "" or not text:match("[%a_]") then
 		return nil
 	end
-	return text
+	return { text = text, s = s, e = e + 1 }
+end
+
+--- 一行文本里，光标列所在的"词"（用 vim 的 keyword 规则，不依赖 treesitter）。
+---@return string?
+function M.word_at(line, col)
+	local span = word_span(line, col)
+	return span and span.text
+end
+
+local KEYWORDS, DECL_KEYWORDS = {}, {}
+for w in ([[
+	return if else elseif then end for while do loop match
+	fn let mut pub use mod struct enum trait impl type where async await move
+	function def class import from as try catch finally local not and or in is
+	break continue pass yield with lambda global nonlocal assert del raise
+	switch case default new delete sizeof typedef namespace using template
+	public private protected virtual override extends implements package interface
+	void int char float double bool boolean long short unsigned signed auto var string str
+	u8 u16 u32 u64 u128 i8 i16 i32 i64 i128 usize isize f32 f64
+]]):gmatch("%S+") do
+	KEYWORDS[w] = true
+end
+for w in ("fn struct enum trait impl type mod use const static"):gmatch("%S+") do
+	DECL_KEYWORDS[w] = true
+end
+
+--- 明显不是运行期值的词：关键字、函数/类型声明名、调用名、模块路径片段。
+---@return boolean
+function M.is_static_target(line, col)
+	local span = word_span(line, col)
+	if not span then
+		return false
+	end
+	if KEYWORDS[span.text] then
+		return true
+	end
+	local prefix = line:sub(1, span.s)
+	local suffix = line:sub(span.e + 1)
+	if suffix:match("^%s*!?%s*%(") or suffix:match("^%s*::") then
+		return true
+	end
+	if prefix:match("::$") then
+		return true
+	end
+	local decl = prefix:match("([%a_][%w_]*)%s+$")
+	if decl and DECL_KEYWORDS[decl] then
+		return true
+	end
+	return false
 end
 
 --- 当前缓冲区 + 光标/选区 → 表达式。
@@ -60,13 +106,13 @@ function M.expression_from(bufnr, winid)
 		if ok and text then
 			local expr = table.concat(text, "\n"):gsub("^%s+", ""):gsub("%s+$", "")
 			if expr ~= "" then
-				return expr
+				return expr, true
 			end
 		end
 	end
 	local row, col = unpack(vim.api.nvim_win_get_cursor(winid))
 	local line = vim.api.nvim_buf_get_lines(bufnr, row - 1, row, false)[1]
-	return M.word_at(line, col)
+	return M.word_at(line, col), false
 end
 
 --- 纯函数：evaluate 的结果 → 浮窗行。
@@ -98,6 +144,24 @@ function M.lines(expression, err, body)
 		out[#out + 1] = "type: " .. body.type
 	end
 	return out
+end
+
+local function evaluate_value(body)
+	if type(body) ~= "table" then
+		return nil
+	end
+	if body.result ~= nil then
+		return body.result
+	end
+	return body.value
+end
+
+local function usable_value(body)
+	local v = evaluate_value(body)
+	if v == nil then
+		return false
+	end
+	return not (type(v) == "string" and (v == "" or v == "<unavailable>"))
 end
 
 -- 每次 stop 对应一个 stopped 表；缓存该次 stop 的 stack_trace，
@@ -568,12 +632,20 @@ local function attach_float_keys(buf, source_win)
 		toggle_at_cursor,
 		{ buffer = buf, silent = true, nowait = true, desc = "dap-ui: toggle expand" }
 	)
-	-- 离开浮窗（例如按 <C-w>w、鼠标点击源码）时清掉状态，避免下次 K 误判
+	-- 离开浮窗（例如按 <C-w>w、鼠标点击源码）时关闭并清掉状态，避免残留浮窗和下次 K 误判
 	vim.api.nvim_create_autocmd("WinLeave", {
 		buffer = buf,
 		callback = function()
-			if state and state.win == vim.api.nvim_get_current_win() then
+			local st = state
+			if st and st.win == vim.api.nvim_get_current_win() then
 				state = nil
+				generation = generation + 1
+				-- WinLeave 中不能同步关窗（textlock），下一轮循环关掉这个旧浮窗
+				util.schedule(function()
+					if win_valid(st.win) then
+						pcall(vim.api.nvim_win_close, st.win, true)
+					end
+				end)
 			end
 		end,
 	})
@@ -581,7 +653,7 @@ end
 
 --- 求值光标下的表达式，结果放进浮窗。
 --- 第一次 K：求值并显示；同一位置再按 K：把焦点移进浮窗（<CR> 展开变量、q/Esc/K 关闭）。
----@param opts { core:table, expression:string?, enabled:boolean? }
+---@param opts { core:table, expression:string?, enabled:boolean?, fallback:fun()? }
 ---@return boolean
 function M.hover(opts)
 	opts = opts or {}
@@ -589,7 +661,11 @@ function M.hover(opts)
 	if not core then
 		return false
 	end
+	local fallback = opts.fallback
 	if opts.enabled == false then
+		if fallback then
+			fallback()
+		end
 		return false
 	end
 	if vim.in_fast_event() then
@@ -600,7 +676,11 @@ function M.hover(opts)
 	end
 	local ok, snap = pcall(core.snapshot)
 	if not ok or not snap or not snap.stopped then
-		if not (opts and opts.silent) then
+		if fallback then
+			fallback()
+			return true
+		end
+		if not opts.silent then
 			vim.notify("dap-ui: not paused, cannot evaluate (stop at a breakpoint first)", vim.log.levels.INFO)
 		end
 		return false
@@ -617,11 +697,15 @@ function M.hover(opts)
 	-- 新一次求值：让之前仍在飞行中的 evaluate 回调失效
 	generation = generation + 1
 	local request_gen = generation
-	local expr = opts.expression
+	local expr, from_selection = opts.expression, false
 	if not expr or expr == "" then
-		expr = M.expression_from()
+		expr, from_selection = M.expression_from(nil, source_win)
 	end
 	if not expr then
+		if fallback then
+			fallback()
+			return true
+		end
 		vim.notify("dap-ui: no expression under cursor", vim.log.levels.INFO)
 		return false
 	end
@@ -639,6 +723,15 @@ function M.hover(opts)
 			return true
 		end
 		close_float(false)
+	end
+
+	-- K 落在函数/类型/关键字等明显不是运行期值的位置：直接交回 LSP hover
+	if fallback and not from_selection and opts.expression == nil then
+		local line = vim.api.nvim_buf_get_lines(vim.api.nvim_win_get_buf(source_win), cur_pos[1] - 1, cur_pos[1], false)[1]
+		if M.is_static_target(line, cur_pos[2]) then
+			fallback()
+			return true
+		end
 	end
 
 	local request_pos = { cur_pos[1], cur_pos[2] }
@@ -696,13 +789,14 @@ function M.hover(opts)
 
 	local function show_result(display_expr, body)
 		local ref = body and (body.variablesReference or body.variables_reference)
+		local value = evaluate_value(body)
 		open_float({
 			source_win = source_win,
 			source_pos = request_pos,
 			expr = display_expr,
 			core = core,
 			root = {
-				value = body and (body.result ~= nil and body.result or body.value) or "",
+				value = value ~= nil and tostring(value) or "",
 				type = body and body.type,
 				ref = ref,
 			},
@@ -710,6 +804,18 @@ function M.hover(opts)
 			vars = {},
 			rows = {},
 		})
+	end
+
+	local function fail(err, body)
+		if fallback then
+			util.schedule(function()
+				if generation == request_gen then
+					fallback()
+				end
+			end)
+		else
+			show_lines(M.lines(expr, err, body))
+		end
 	end
 
 	resolve_frame_id(core, cur_path, cur_pos[1], function(fid)
@@ -724,15 +830,15 @@ function M.hover(opts)
 				then
 					find_evaluate_name(core, fid, expr, function(eval_name)
 						if not eval_name or eval_name == expr then
-							show_lines(M.lines(expr, err, body))
+							fail(err, body)
 							return
 						end
 						core.query(
 							"evaluate",
 							{ expression = eval_name, frame_id = fid, context = "hover" },
 							function(err2, body2)
-								if err2 then
-									show_lines(M.lines(expr, err, body))
+								if err2 or not usable_value(body2) then
+									fail(err, body)
 								else
 									show_result(eval_name, body2)
 								end
@@ -742,8 +848,8 @@ function M.hover(opts)
 					return
 				end
 			end
-			if err then
-				show_lines(M.lines(expr, err, body))
+			if err or not usable_value(body) then
+				fail(err, body)
 			else
 				show_result(expr, body)
 			end
