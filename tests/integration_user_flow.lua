@@ -42,7 +42,7 @@ vim.fn.writefile({
 	"print(add(1, 2))",
 }, file)
 
-core.setup()
+core.setup({ watch_state = false })
 ui.setup({ layout = "dapview" })
 ui.enable()
 ui.keymaps({

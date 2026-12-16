@@ -27,7 +27,7 @@ local function check(ok, what, detail)
 	end
 end
 
-core.setup({})
+core.setup({ watch_state = false })
 core.apply({
 	type = "config.add",
 	config = { name = "watch-demo", type = "python", request = "launch", program = script },

@@ -100,8 +100,35 @@ function M.lines(expression, err, body)
 	return out
 end
 
+-- 每次 stop 对应一个 stopped 表；缓存该次 stop 的 stack_trace，
+-- 同一停住状态下重复 hover 不重复打 adapter。弱键，stop 表释放后自动回收。
+local trace_cache = setmetatable({}, { __mode = "k" })
+
+local function fetch_frames(core, stopped, cb)
+	local entry = trace_cache[stopped]
+	if entry then
+		if entry.done then
+			cb(entry.frames)
+		else
+			entry.waiters[#entry.waiters + 1] = cb
+		end
+		return
+	end
+	entry = { waiters = { cb } }
+	trace_cache[stopped] = entry
+	core.query("stack_trace", { thread_id = stopped.thread_id, levels = 50 }, function(err, frames)
+		entry.done = true
+		entry.frames = (not err and type(frames) == "table") and frames or nil
+		local waiters = entry.waiters or {}
+		entry.waiters = nil
+		for _, fn in ipairs(waiters) do
+			fn(entry.frames)
+		end
+	end)
+end
+
 --- 选帧：优先栈里与当前文件+行对应帧，其次 UI 选中的帧，最后栈顶帧。
-local function resolve_frame_id(core, path, line, cb)
+local function resolve_frame_id(core, path, line, cb, snapshot)
 	local function norm(p)
 		if type(p) ~= "string" or p == "" then
 			return p
@@ -114,8 +141,14 @@ local function resolve_frame_id(core, path, line, cb)
 		end
 		return p
 	end
-	local ok, snap = pcall(core.snapshot)
-	if not ok or not snap then
+	local snap = snapshot
+	if not snap then
+		local ok, s = pcall(core.snapshot)
+		if ok then
+			snap = s
+		end
+	end
+	if not snap then
 		cb(nil)
 		return
 	end
@@ -124,8 +157,8 @@ local function resolve_frame_id(core, path, line, cb)
 		cb(nil)
 		return
 	end
-	core.query("stack_trace", { thread_id = stopped.thread_id, levels = 50 }, function(err, frames)
-		if err or type(frames) ~= "table" then
+	fetch_frames(core, stopped, function(frames)
+		if type(frames) ~= "table" then
 			cb(nil)
 			return
 		end
@@ -211,6 +244,9 @@ end
 
 -- 当前悬停浮窗状态：{ win, buf, source_win, source_pos, expr, core }
 local state = nil
+-- 请求代际：每次关闭/发起新求值都递增。异步 evaluate 返回时若代际已变（例如期间
+-- session 被停止或程序继续运行），就不再补开浮窗，避免调试结束后凭空冒出旧浮窗。
+local generation = 0
 
 local function win_valid(w)
 	return type(w) == "number" and vim.api.nvim_win_is_valid(w)
@@ -235,6 +271,7 @@ end
 
 --- 关闭悬停浮窗（程序继续/结束时调用）。
 function M.close()
+	generation = generation + 1
 	if vim.in_fast_event() then
 		util.schedule(function()
 			close_float(false)
@@ -577,6 +614,9 @@ function M.hover(opts)
 	end
 	local source_win = vim.api.nvim_get_current_win()
 	local cur_pos = vim.api.nvim_win_get_cursor(source_win)
+	-- 新一次求值：让之前仍在飞行中的 evaluate 回调失效
+	generation = generation + 1
+	local request_gen = generation
 	local expr = opts.expression
 	if not expr or expr == "" then
 		expr = M.expression_from()
@@ -606,6 +646,9 @@ function M.hover(opts)
 
 	local function open_float(st_new)
 		vim.schedule(function()
+			if generation ~= request_gen then
+				return
+			end
 			close_float(false)
 			local lines = build_float_lines(st_new)
 			local width = 0
@@ -705,7 +748,7 @@ function M.hover(opts)
 				show_result(expr, body)
 			end
 		end)
-	end)
+	end, snap)
 	return true
 end
 

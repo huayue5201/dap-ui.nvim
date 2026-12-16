@@ -140,6 +140,9 @@ function M.run(spec, cb)
 	local prev_win, win = window_for_terminal()
 	-- term=true 要求当前 buffer 是"未修改的空 buffer"；新开的 split 里通常还是源码 buffer
 	local scratch = vim.api.nvim_create_buf(false, true)
+	-- 在 termopen 之前打标记：TermOpen autocmd（如 tab-terminal.nvim）会同步触发，
+	-- 事后设 filetype 来不及，会被误收编成用户终端。
+	vim.b[scratch].dap_terminal = true
 	vim.api.nvim_win_set_buf(win, scratch)
 	local job = vim.fn.jobstart(args, {
 		term = true,
@@ -164,6 +167,8 @@ function M.run(spec, cb)
 	end
 
 	local bufnr = vim.api.nvim_win_get_buf(win)
+	vim.b[bufnr].dap_terminal = true
+	vim.bo[bufnr].filetype = "dap-terminal"
 	vim.bo[bufnr].bufhidden = state.cfg.auto_close and "wipe" or "hide"
 	vim.wo[win].number = false
 	vim.wo[win].signcolumn = "no"

@@ -129,6 +129,96 @@ M.actions = {
 	end,
 }
 
+local function norm_path(path)
+	return vim.fn.resolve(vim.fn.fnamemodify(path, ":p"))
+end
+
+local function find_file_buf(path)
+	for _, b in ipairs(vim.api.nvim_list_bufs()) do
+		if vim.api.nvim_buf_is_valid(b) then
+			local n = vim.api.nvim_buf_get_name(b)
+			if n ~= "" and norm_path(n) == path then
+				return b
+			end
+		end
+	end
+	return nil
+end
+
+local function focus_buf(buf)
+	for _, w in ipairs(vim.fn.win_findbuf(buf)) do
+		if vim.api.nvim_win_is_valid(w) then
+			local tab = vim.api.nvim_win_get_tabpage(w)
+			if tab ~= vim.api.nvim_get_current_tabpage() then
+				pcall(vim.api.nvim_set_current_tabpage, tab)
+			end
+			if vim.api.nvim_get_current_win() ~= w then
+				pcall(vim.api.nvim_set_current_win, w)
+			end
+			if vim.api.nvim_get_current_win() == w then
+				return true
+			end
+		end
+	end
+	local ok = pcall(vim.api.nvim_win_set_buf, 0, buf)
+	if not ok then
+		return false
+	end
+	-- 极少数 BufEnter autocmd 会在切换后再改走 buffer；再设一次并确认结果。
+	if vim.api.nvim_win_get_buf(0) ~= buf then
+		ok = pcall(vim.api.nvim_win_set_buf, 0, buf)
+	end
+	return ok and vim.api.nvim_win_get_buf(0) == buf
+end
+
+local function open_file_for_jump(path)
+	local abs = norm_path(path)
+	local buf = find_file_buf(abs)
+	local created = false
+	if not buf then
+		buf = vim.fn.bufadd(abs)
+		created = true
+	end
+	if not buf or buf == -1 then
+		return false, "cannot create buffer"
+	end
+	if not vim.api.nvim_buf_is_loaded(buf) then
+		local ok, err = pcall(vim.fn.bufload, buf)
+		if not ok then
+			if created then
+				pcall(vim.api.nvim_buf_delete, buf, { force = true })
+			end
+			local msg = tostring(err)
+			local lower = msg:lower()
+			if lower:find("e325", 1, true) or lower:find("swap", 1, true) or lower:find("attention", 1, true) then
+				return false, "swap"
+			end
+			return false, msg
+		end
+	end
+	if not focus_buf(buf) then
+		return false, "cannot switch buffer"
+	end
+	return true
+end
+
+local function notify_skipped(swap_paths, last_err, last_err_path)
+	if #swap_paths > 0 then
+		local names = {}
+		for _, p in ipairs(swap_paths) do
+			names[#names + 1] = vim.fn.fnamemodify(p, ":t")
+		end
+		notify_err({
+			message = table.concat(names, ", ")
+				.. " 正在被另一个 nvim 进程编辑（swap 文件冲突），已跳过",
+		})
+	elseif last_err then
+		notify_err({
+			message = "cannot open " .. vim.fn.fnamemodify(last_err_path or "", ":t") .. ": " .. tostring(last_err),
+		})
+	end
+end
+
 jump_breakpoint = function(delta)
 	local c = core()
 	local snap = c.snapshot()
@@ -137,7 +227,7 @@ jump_breakpoint = function(delta)
 		local p = bp.payload or {}
 		local path = p.source and p.source.path
 		if bp.enabled ~= false and path and type(p.line) == "number" then
-			list[#list + 1] = { path = path, line = p.line }
+			list[#list + 1] = { path = norm_path(path), line = p.line }
 		end
 	end
 	if #list == 0 then
@@ -149,9 +239,10 @@ jump_breakpoint = function(delta)
 		end
 		return a.line < b.line
 	end)
-	local cur_path = vim.api.nvim_buf_get_name(0)
+	local cur_name = vim.api.nvim_buf_get_name(0)
+	local cur_path = cur_name ~= "" and norm_path(cur_name) or ""
 	local cur_line = vim.api.nvim_win_get_cursor(0)[1]
-	-- 找当前所在位置：同文件里 >= cur_line 的第一个；找不到就按顺序循环
+	-- 找当前所在位置；之后按 delta 方向循环尝试。
 	local idx = nil
 	for i, b in ipairs(list) do
 		if b.path == cur_path and b.line == cur_line then
@@ -159,38 +250,52 @@ jump_breakpoint = function(delta)
 			break
 		end
 	end
-	local target
+	local start_idx
 	if idx then
-		target = list[((idx - 1 + delta) % #list) + 1]
+		start_idx = ((idx - 1 + delta) % #list) + 1
 	else
-		-- 从当前光标位置出发：下一个是严格大于当前行/路径的
-		local best
-		for _, b in ipairs(list) do
+		local best_idx
+		for i, b in ipairs(list) do
 			local after = (b.path > cur_path) or (b.path == cur_path and b.line > cur_line)
 			local before = (b.path < cur_path) or (b.path == cur_path and b.line < cur_line)
 			if delta > 0 and after then
-				best = b
+				best_idx = i
 				break
 			elseif delta < 0 and before then
-				best = b
+				best_idx = i
 			end
 		end
-		if best then
-			target = best
+		start_idx = best_idx or (delta > 0 and 1 or #list)
+	end
+	local swap_paths = {}
+	local swap_seen = {}
+	local last_err
+	local last_err_path
+	for step = 0, #list - 1 do
+		local i = ((start_idx - 1 + step * delta) % #list) + 1
+		local target = list[i]
+		if target.path == cur_path then
+			pcall(vim.api.nvim_win_set_cursor, 0, { target.line, 0 })
+			notify_skipped(swap_paths, last_err, last_err_path)
+			return
+		end
+		local ok, reason = open_file_for_jump(target.path)
+		if ok then
+			pcall(vim.api.nvim_win_set_cursor, 0, { target.line, 0 })
+			notify_skipped(swap_paths, last_err, last_err_path)
+			return
+		end
+		if reason == "swap" then
+			if not swap_seen[target.path] then
+				swap_seen[target.path] = true
+				swap_paths[#swap_paths + 1] = target.path
+			end
 		else
-			-- wrap
-			target = delta > 0 and list[1] or list[#list]
+			last_err = reason
+			last_err_path = target.path
 		end
 	end
-	if not target then
-		return
-	end
-	if target.path == cur_path then
-		pcall(vim.api.nvim_win_set_cursor, 0, { target.line, 0 })
-	else
-		vim.cmd("edit " .. vim.fn.fnameescape(target.path))
-		pcall(vim.api.nvim_win_set_cursor, 0, { target.line, 0 })
-	end
+	notify_skipped(swap_paths, last_err, last_err_path)
 end
 
 M.defaults = {

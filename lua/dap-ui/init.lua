@@ -21,9 +21,32 @@ M.signs = signs
 M.stopped = stopped
 M.inline = inline
 M.hover_ = hover
-M.prompt = require("dap-ui.prompt")
-M.launch_ = require("dap-ui.launch")
-M.views = { disasm = require("dap-ui.views.disasm"), memory = require("dap-ui.views.memory") }
+-- 低频入口延迟加载，减少 require("dap-ui") 的启动开销；首次访问后缓存回表。
+local lazy_fields = {
+	prompt = "dap-ui.prompt",
+	launch_ = "dap-ui.launch",
+	streams = "dap-ui.stream",
+}
+M.views = setmetatable({}, {
+	__index = function(t, k)
+		local mod = (k == "disasm" and "dap-ui.views.disasm") or (k == "memory" and "dap-ui.views.memory")
+		if mod then
+			local v = require(mod)
+			rawset(t, k, v)
+			return v
+		end
+	end,
+})
+setmetatable(M, {
+	__index = function(t, k)
+		local mod = lazy_fields[k]
+		if mod then
+			local v = require(mod)
+			rawset(t, k, v)
+			return v
+		end
+	end,
+})
 
 local cfg = {
 	core = nil,
@@ -108,8 +131,6 @@ function M.register_section(def)
 end
 
 --- 命名只读流窗口（RTT / 日志 / 反汇编输出都往这里灌）。
-M.streams = require("dap-ui.stream")
-
 function M.open_stream(name, opts)
 	return M.streams.open(name, opts)
 end

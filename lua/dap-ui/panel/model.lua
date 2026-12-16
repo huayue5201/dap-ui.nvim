@@ -228,7 +228,10 @@ function Model:toggle(node_id, ref)
 		return
 	end
 	self.expanded[node_id] = true
+	-- 先把 loading 状态画出来，再发查询；只触发一次 _changed，避免调用方再补一次 render
 	if not self.vars[ref] then
+		self.loading[ref] = true
+		self:_changed()
 		self:ensure_vars(ref)
 	else
 		self:_changed()
@@ -328,10 +331,14 @@ end
 
 --- 当前面板要画的状态（交给 tree.lua）。
 function Model:set_section(name)
-	local changed = self.section ~= name
+	if self.section == name then
+		if name == "modules" and self.modules == nil then
+			return self:load_modules()
+		end
+		return
+	end
 	self.section = name
-	if name == "modules" and (changed or self.modules == nil) then
-		self:_changed()
+	if name == "modules" then
 		return self:load_modules()
 	end
 	self:_changed()

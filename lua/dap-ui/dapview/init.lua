@@ -656,6 +656,8 @@ local function clear_attached_maps()
 	state.attached_maps = {}
 end
 
+local fold_at_mouse -- forward declaration: filled after UI helpers are defined
+
 local function map(buf, mode, lhs, fn, desc)
 	if type(lhs) == "table" then
 		for _, l in ipairs(lhs) do
@@ -668,7 +670,36 @@ local function map(buf, mode, lhs, fn, desc)
 		local v = view_for_buf(buf) or target
 		return with_view(v, fn)
 	end
+	if lhs == "<2-LeftMouse>" then
+		local inner = wrapped
+		wrapped = function()
+			if fold_at_mouse and fold_at_mouse() then
+				return
+			end
+			return inner()
+		end
+	end
 	vim.keymap.set(mode, lhs, wrapped, { buffer = buf, silent = true, nowait = true, desc = desc or "dap-view" })
+	local maps = state.attached_maps or {}
+	state.attached_maps = maps
+	maps[#maps + 1] = { buf = buf, mode = mode, lhs = lhs }
+end
+
+local function map_expr(buf, mode, lhs, fn, desc)
+	local target = state
+	local wrapped = function()
+		local v = view_for_buf(buf) or target
+		return with_view(v, fn)
+	end
+	vim.keymap.set(mode, lhs, wrapped, {
+		buffer = buf,
+		expr = true,
+		replace_keycodes = true,
+		noremap = true,
+		silent = true,
+		nowait = true,
+		desc = desc or "dap-view",
+	})
 	local maps = state.attached_maps or {}
 	state.attached_maps = maps
 	maps[#maps + 1] = { buf = buf, mode = mode, lhs = lhs }
@@ -683,24 +714,89 @@ local function add_extmark(idx, opts)
 	state.pending_extmarks[#state.pending_extmarks + 1] = { idx, opts }
 end
 
-local function set_lines(buf, lines, hls)
-	vim.bo[buf].modifiable = true
-	vim.api.nvim_buf_set_lines(buf, 0, -1, false, lines)
-	vim.bo[buf].modifiable = false
-	vim.api.nvim_buf_clear_namespace(buf, get_ns(), 0, -1)
-	for _, h in ipairs(hls or {}) do
-		local l, c1, c2, g = h[1], h[2], h[3], h[4]
-		if c2 == nil and c1 == nil then
-			-- { line, group } 整行
-			vim.api.nvim_buf_add_highlight(buf, get_ns(), g, h[1], 0, -1)
-		else
-			vim.api.nvim_buf_add_highlight(buf, get_ns(), g, l, c1 or 0, c2 == nil and -1 or c2)
+local function same_hls(a, b)
+	a = a or {}
+	b = b or {}
+	if #a ~= #b then
+		return false
+	end
+	for i = 1, #a do
+		local x, y = a[i], b[i]
+		if x[1] ~= y[1] or x[2] ~= y[2] or x[3] ~= y[3] or x[4] ~= y[4] then
+			return false
 		end
 	end
-	for _, m in ipairs(state.pending_extmarks or {}) do
-		vim.api.nvim_buf_set_extmark(buf, get_ns(), m[1], 0, m[2])
+	return true
+end
+
+local function set_lines(buf, lines, hls)
+	-- nvim_buf_set_lines 不接受含换行的 item；DAP 返回的变量名/错误信息/表达式可能带换行。
+	-- 把每个换行符替换成等长空格，保持 lines 与 rows 的行号对齐以及 highlight 列偏移不变。
+	local safe = {}
+	for i, line in ipairs(lines) do
+		safe[i] = tostring(line):gsub("[\r\n]", " ")
+	end
+	local pending = state.pending_extmarks or {}
+	local cache = state._render_cache
+	local same_buf = cache and cache.buf == buf and vim.api.nvim_buf_is_valid(buf)
+	local same_lines = same_buf and #cache.lines == #safe
+	if same_lines then
+		for i = 1, #safe do
+			if cache.lines[i] ~= safe[i] then
+				same_lines = false
+				break
+			end
+		end
+	end
+	local same_marks = same_buf and cache.had_marks == false and #pending == 0
+	local same_hl = same_buf and same_hls(cache.hls, hls)
+	if same_lines and same_hl and same_marks then
+		state.pending_extmarks = {}
+		return
+	end
+	local old_lines = same_buf and cache.lines or {}
+	if not same_lines then
+		-- 只替换实际变化的行段，避免每次全量重写 buffer。
+		local prefix = 0
+		local old_n, new_n = #old_lines, #safe
+		local min_n = math.min(old_n, new_n)
+		while prefix < min_n and old_lines[prefix + 1] == safe[prefix + 1] do
+			prefix = prefix + 1
+		end
+		local suffix = 0
+		while suffix < old_n - prefix and suffix < new_n - prefix and old_lines[old_n - suffix] == safe[new_n - suffix] do
+			suffix = suffix + 1
+		end
+		local replacement = {}
+		for i = prefix + 1, new_n - suffix do
+			replacement[#replacement + 1] = safe[i]
+		end
+		vim.bo[buf].modifiable = true
+		vim.api.nvim_buf_set_lines(buf, prefix, old_n - suffix, false, replacement)
+		vim.bo[buf].modifiable = false
+	end
+	if not (same_lines and same_hl and same_marks) then
+		vim.api.nvim_buf_clear_namespace(buf, get_ns(), 0, -1)
+		for _, h in ipairs(hls or {}) do
+			local l, c1, c2, g = h[1], h[2], h[3], h[4]
+			if c2 == nil and c1 == nil then
+				-- { line, group } 整行
+				vim.api.nvim_buf_add_highlight(buf, get_ns(), g, h[1], 0, -1)
+			else
+				vim.api.nvim_buf_add_highlight(buf, get_ns(), g, l, c1 or 0, c2 == nil and -1 or c2)
+			end
+		end
+		for _, m in ipairs(pending) do
+			vim.api.nvim_buf_set_extmark(buf, get_ns(), m[1], 0, m[2])
+		end
 	end
 	state.pending_extmarks = {}
+	state._render_cache = {
+		buf = buf,
+		lines = safe,
+		hls = hls or {},
+		had_marks = #pending > 0,
+	}
 end
 
 local function empty_view(message)
@@ -753,6 +849,7 @@ local function render_vars_at(lines, hls, rows, ref, depth, parent_id)
 			ref = v.variablesReference,
 			parent_ref = ref,
 			expandable = can,
+			fold = can and { start = depth, text = prefix } or nil,
 			variable = v,
 		}
 		if can and is_open then
@@ -818,6 +915,7 @@ local function render_watches()
 			node_id = node_id,
 			ref = can and value_ref or nil,
 			expandable = can,
+			fold = can and { start = 0, text = prefix } or nil,
 		}
 		if can and is_open then
 			render_vars_at(lines, hls, state.rows, value_ref, 1, node_id)
@@ -843,6 +941,7 @@ local function render_variables_tree(lines, hls, rows)
 			node_id = node_id,
 			ref = s.variablesReference,
 			expandable = can,
+			fold = can and { start = 0, text = prefix } or nil,
 			scope = s,
 		}
 		if can and is_open then
@@ -1423,8 +1522,9 @@ function M.render()
 		return
 	end
 	local any = false
+	local cur_tab = vim.api.nvim_get_current_tabpage()
 	for _, v in ipairs(views) do
-		if view_is_open(v) then
+		if view_is_open(v) and vim.api.nvim_win_get_tabpage(v.win) == cur_tab then
 			any = true
 			with_view(v, render_current)
 		end
@@ -1432,6 +1532,33 @@ function M.render()
 	if any then
 		M.refresh_controls()
 	end
+end
+
+local render_pending = false
+local watch_render_pending = false
+
+--- 合并同一轮事件里的多次重绘请求（下一个主循环 tick 统一渲染一次）。
+local function schedule_render()
+	if render_pending then
+		return
+	end
+	render_pending = true
+	vim.schedule(function()
+		render_pending = false
+		pcall(M.render)
+	end)
+end
+
+--- watch 结果通常连续到达（多个表达式逐条 evaluate），短暂合并避免每条都整屏重绘。
+local function schedule_watch_render()
+	if watch_render_pending then
+		return
+	end
+	watch_render_pending = true
+	vim.defer_fn(function()
+		watch_render_pending = false
+		pcall(M.render)
+	end, 25)
 end
 
 ------------------------------------------------------------------
@@ -1615,11 +1742,13 @@ refresh_winbar_current = function()
 	if ok and s0 then
 		st = render_status.status_short(s0, { error = status_mod.error() })
 	end
-	if cfg.winbar.show then
-		vim.wo[state.win].winbar = M.winbar_string(state.section, st)
-	else
-		vim.wo[state.win].winbar = ""
+	local value = cfg.winbar.show and M.winbar_string(state.section, st) or ""
+	local cache = state._winbar_cache
+	if cache and cache.win == state.win and cache.value == value then
+		return
 	end
+	vim.wo[state.win].winbar = value
+	state._winbar_cache = { win = state.win, value = value }
 end
 
 function M.refresh_winbar()
@@ -1721,6 +1850,77 @@ local function current_row()
 	return state.rows[line]
 end
 
+local function mouse_pos()
+	if not vim.fn.getmousepos then
+		return nil
+	end
+	local ok, m = pcall(vim.fn.getmousepos)
+	if not ok or type(m) ~= "table" or not m.winid or m.winid == 0 then
+		return nil
+	end
+	return m
+end
+
+--- 当前鼠标是否落在某个可折叠行的折叠图标上；是则返回该行。
+fold_at_mouse = function()
+	local m = mouse_pos()
+	if not m then
+		return nil
+	end
+	local v = view_for_win(m.winid) or view_for_buf(vim.api.nvim_get_current_buf()) or state
+	local row = v.rows and v.rows[m.line]
+	if not row or not row.fold then
+		return nil
+	end
+	local start_col = (row.fold.start or 0) + 1 -- screenpos/column 是 1-based byte
+	local ok, sp = pcall(vim.fn.screenpos, m.winid, m.line, start_col)
+	if not ok or type(sp) ~= "table" or not sp.col or sp.col <= 0 then
+		return nil
+	end
+	local width = vim.fn.strdisplaywidth(row.fold.text or "")
+	if width <= 0 then
+		return nil
+	end
+	local click_col = m.screencol
+	if click_col and click_col >= sp.col and click_col < sp.col + width then
+		return row
+	end
+	return nil
+end
+
+local function toggle_fold_row(row)
+	if not row or not row.expandable then
+		return false
+	end
+	if row.kind == "watch" then
+		if not (row.ref and row.ref > 0 and not row.watch.error and row.watch.enabled ~= false) then
+			return false
+		end
+		state.model:toggle(row.node_id, row.ref)
+		return true
+	elseif row.kind == "scope" or row.kind == "var" then
+		if not (row.ref and row.ref > 0) then
+			return false
+		end
+		state.model:toggle(row.node_id, row.ref)
+		return true
+	end
+	return false
+end
+
+local function fold_mouse_expr()
+	local row = fold_at_mouse()
+	if row and toggle_fold_row(row) then
+		return ""
+	end
+	-- 不是折叠图标：继续走 Neovim 默认的鼠标点击行为（移动光标/选区/聚焦窗口）
+	return vim.api.nvim_replace_termcodes("<LeftMouse>", true, true, true)
+end
+
+local function attach_fold_mouse(buf)
+	map_expr(buf, "n", "<LeftMouse>", fold_mouse_expr, "dap-view: click fold")
+end
+
 local function load_file_buf(path)
 	local bufnr = vim.fn.bufnr(path)
 	if bufnr == -1 then
@@ -1818,12 +2018,15 @@ end
 
 local function toggle_watch()
 	local row = current_row()
-	if not row or not row.watch then
+	if not row then
+		return
+	end
+	if not row.watch then
+		toggle_fold_row(row)
 		return
 	end
 	if row.expandable and row.ref and row.ref > 0 and not row.watch.error and row.watch.enabled ~= false then
-		state.model:toggle(row.node_id, row.ref)
-		M.render()
+		toggle_fold_row(row)
 		return
 	end
 	apply_intent({ type = "watch.toggle", id = row.watch.id })
@@ -1884,10 +2087,7 @@ local function toggle_variable_or_scope()
 		return
 	end
 	if row.kind == "scope" or row.kind == "var" then
-		if row.expandable then
-			state.model:toggle(row.node_id, row.ref)
-			M.render()
-		end
+		toggle_fold_row(row)
 	elseif row.kind == "more" and row.ref then
 		state.model:load_more(row.ref)
 		M.render()
@@ -2232,6 +2432,7 @@ end
 
 local function attach_section_keys(buf)
 	attach_switch_keys(buf)
+	attach_fold_mouse(buf)
 	if state.section == "threads" then
 		map(buf, "n", cfg.keymaps.threads.jump_to_frame, function()
 			local row = current_row()
@@ -2770,10 +2971,10 @@ function M.on_event(event, payload)
 		if cfg.auto_open and not M.is_open() then
 			M.open()
 		end
-		M.render()
+		schedule_render()
 	elseif event == "session.continued" then
 		state.model:reset({ keep_thread = true })
-		M.render()
+		schedule_render()
 	elseif event == "session.exited" then
 		if maybe_auto_close(event, payload) then
 			return
@@ -2782,14 +2983,14 @@ function M.on_event(event, payload)
 		local suffix = code ~= nil and ("（exit code " .. tostring(code) .. "）") or ""
 		state.model:console_append("── debuggee exited" .. suffix .. " ──", "console")
 		state.model:reset({ keep_thread = true })
-		M.render()
+		schedule_render()
 	elseif event == "session.launching" then
 		-- 按 <leader>dr 立刻给反馈：面板先打开，等 attach/initialize 的那几秒不是"没反应"
 		shared.had_stop = false
 		if cfg.auto_open and not M.is_open() then
 			M.open()
 		end
-		M.render()
+		schedule_render()
 	elseif event == "session.started" then
 		state.model:reset()
 		local s0 = snap()
@@ -2814,7 +3015,7 @@ function M.on_event(event, payload)
 		if cfg.auto_open and not M.is_open() then
 			M.open()
 		end
-		M.render()
+		schedule_render()
 	elseif event == "session.error" then
 		local err = payload and payload.err
 		local msg = type(err) == "table" and (err.message or err.code) or tostring(err or "unknown error")
@@ -2828,7 +3029,7 @@ function M.on_event(event, payload)
 			M.open()
 		end
 		M.switch_section("console")
-		M.render()
+		schedule_render()
 	elseif event == "session.terminated" or event == "session.closed" then
 		if maybe_auto_close(event, payload) then
 			return
@@ -2861,10 +3062,10 @@ function M.on_event(event, payload)
 					end
 				end
 			end
-			M.render()
+			schedule_render()
 		end
 	elseif event == "session.thread" or event == "session.state" then
-		M.render()
+		schedule_render()
 	elseif event == "session.output" then
 		shared.output_queue[#shared.output_queue + 1] = {
 			text = payload and payload.output,
@@ -2874,9 +3075,13 @@ function M.on_event(event, payload)
 			shared.output_scheduled = true
 			vim.schedule(console_flush)
 		end
-	elseif event == "breakpoint.*" or event == "watch.*" then
+	elseif event == "breakpoint.*" then
 		if M.is_open() then
-			M.render()
+			schedule_render()
+		end
+	elseif event == "watch.*" then
+		if M.is_open() then
+			schedule_watch_render()
 		end
 	end
 end
@@ -3261,9 +3466,10 @@ function M.setup(opts, core)
 	views = { state }
 	state.core = core or core_mod
 	state.model = Model.new(state.core)
-	state.model:on_change(function()
+	local function on_model_change()
+		-- 协议回调常在 fast event 中触发；此时不能调用 nvim_* API（open_views 会报错）
 		if vim.in_fast_event() then
-			safe_call(M.render)
+			vim.schedule(on_model_change)
 			return
 		end
 		if #open_views() <= 1 then
@@ -3277,8 +3483,9 @@ function M.setup(opts, core)
 				state.section = ms
 			end
 		end
-		safe_call(M.render)
-	end)
+		schedule_render()
+	end
+	state.model:on_change(on_model_change)
 	if opts.layout then
 		cfg.layout = opts.layout
 	end
@@ -3340,6 +3547,16 @@ function M.setup(opts, core)
 		deep_merge(cfg.keymaps, opts.keymaps)
 	end
 	if vim and vim.api then
+		local ok_tab, tabgroup = pcall(vim.api.nvim_create_augroup, "dap-ui-dapview-refresh", { clear = true })
+		if ok_tab then
+			vim.api.nvim_create_autocmd("TabEnter", {
+				group = tabgroup,
+				callback = function()
+					schedule_render()
+				end,
+				desc = "dap-view: refresh visible views when re-entering a tab",
+			})
+		end
 		controls_mod.close()
 		controls_mod.set_handler(function(idx)
 			M._on_control(idx)

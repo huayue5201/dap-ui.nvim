@@ -16,6 +16,7 @@ local state = {
 	handler = nil,
 	refresh = nil,
 	group = nil,
+	last_sig = nil,
 }
 
 local ns = nil
@@ -184,6 +185,7 @@ local function close_win()
 	state.buf = nil
 	state.panel = nil
 	state.positions = nil
+	state.last_sig = nil
 end
 
 function M.close()
@@ -362,6 +364,30 @@ function M.update(opts)
 		lines[line_no] = table.concat(parts)
 	end
 
+	local sig_parts = {
+		tostring(panel),
+		tostring(row),
+		tostring(col),
+		tostring(shape.width),
+		tostring(shape.height),
+		table.concat(lines, "\n"),
+	}
+	for _, item in ipairs(items) do
+		sig_parts[#sig_parts + 1] = tostring(item.icon) .. ":" .. tostring(item.hl)
+	end
+	local sig = table.concat(sig_parts, "\0")
+	if
+		state.last_sig == sig
+		and state.win
+		and vim.api.nvim_win_is_valid(state.win)
+		and state.buf
+		and vim.api.nvim_buf_is_valid(state.buf)
+	then
+		state.panel = panel
+		state.positions = positions
+		return
+	end
+
 	local buf = state.buf
 	if not (buf and vim.api.nvim_buf_is_valid(buf)) then
 		buf = vim.api.nvim_create_buf(false, true)
@@ -435,6 +461,7 @@ function M.update(opts)
 	pcall(vim.keymap.set, "n", "q", function()
 		M.close()
 	end, { buffer = buf, silent = true, nowait = true })
+	state.last_sig = sig
 end
 
 function M.update_for(panel_win, items)

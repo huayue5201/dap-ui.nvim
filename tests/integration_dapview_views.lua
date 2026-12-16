@@ -86,7 +86,7 @@ vim.fn.writefile({
 	"        respond(req, {})",
 }, adapter)
 
-core.setup({ workspace_folder = dir })
+core.setup({ workspace_folder = dir, watch_state = false })
 ui.setup({
 	layout = "dapview",
 	stopped = { jump = false },
