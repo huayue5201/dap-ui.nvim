@@ -94,6 +94,11 @@ local function schedule(fn)
 	end
 end
 
+--- 当前生效的配置副本（只读用途）。
+function M.config()
+	return cfg
+end
+
 --- 面板访问（不存在时返回 nil）。
 function M.panel()
 	return panel
@@ -267,11 +272,18 @@ local function subscribe()
 		"session.exited",
 		"session.terminated",
 		"session.closed",
+		"session.stopping",
 		"session.thread",
 		"session.state",
 	}) do
 		on(ev, function(payload)
-			if ev == "session.continued" or ev == "session.exited" then
+			if
+				ev == "session.continued"
+				or ev == "session.exited"
+				or ev == "session.terminated"
+				or ev == "session.closed"
+				or ev == "session.stopping"
+			then
 				stopped.clear()
 				inline.clear()
 				hover.close()
@@ -287,11 +299,6 @@ local function subscribe()
 						vim.notify(text, level)
 					end)
 				end
-			elseif ev == "session.terminated" or ev == "session.closed" then
-				stopped.clear()
-				inline.clear()
-				hover.close()
-				M.refresh()
 			end
 			if panel then
 				panel.on_event(ev, payload)
