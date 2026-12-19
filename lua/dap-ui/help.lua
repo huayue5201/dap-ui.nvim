@@ -81,6 +81,7 @@ function M.format(mappings, commands, opts)
 	lines[#lines + 1] = "Panel keys: press g? while the debug panel is focused."
 	lines[#lines + 1] = "Jump to a section: :DapCoreUI open <section> (e.g. scopes, threads, breakpoints, console)"
 	lines[#lines + 1] = "Session keys: K hover, [d/]d frames (arrow stepping is opt-in)"
+	lines[#lines + 1] = "Standalone log buffer: :DapShowLog (q closes, R refreshes)"
 	lines[#lines + 1] = "Close this help: q / <Esc>"
 	return lines
 end

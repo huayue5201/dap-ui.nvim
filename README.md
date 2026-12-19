@@ -39,7 +39,7 @@
 }
 ```
 
-`plugin/dap-ui.lua` 会注册 `:DapCoreUI`（`g:dap_ui_no_load = 1` 可关闭自动注册）。
+`plugin/dap-ui.lua` 会注册 `:DapCoreUI` 与 `:DapShowLog`（`g:dap_ui_no_load = 1` 可关闭自动注册）。`DapShowLog` 在独立分屏打开线日志缓冲区（`q` 关闭，`R` 刷新）。
 
 ## 最小配置
 
@@ -62,7 +62,7 @@ require("dap-ui").setup({
 dap.setup({})
 ```
 
-空 `dap.configurations` 时会按 filetype 选择最近使用的配置或弹出选择器；`<leader>dL` 可重复上次启动的配置（按项目根记忆）。
+空 `dap.configurations` 时会按 filetype 选择最近使用的配置或弹出选择器；`<localleader>dL` 可重复上次启动的配置（按项目根记忆）。
 
 ## 默认键位与 `:DapCoreUI`
 
@@ -78,13 +78,15 @@ map("n", "<leader>dn", "<cmd>DapCoreUI step-over<CR>", { desc = "DAP step over" 
 map("n", "<leader>di", "<cmd>DapCoreUI step-into<CR>", { desc = "DAP step into" })
 map("n", "<leader>do", "<cmd>DapCoreUI step-out<CR>", { desc = "DAP step out" })
 map("n", "<leader>du", "<cmd>DapCoreUI panel<CR>", { desc = "DAP panel" })
+map("n", "<leader>dL", "<cmd>DapShowLog<CR>", { desc = "DAP show log" })
+map("n", "<leader>dm", "<cmd>DapCoreUI menu<CR>", { desc = "DAP UI menu" })
 map("n", "<leader>d?", "<cmd>DapCoreUI help<CR>", { desc = "DAP help" })
 ```
 
 如果想让插件先铺一套默认全局键位（<leader>d* hot layer + <localleader>d* cold layer 等），可调用：
 
 ```lua
-require("dap-ui.keymaps").apply()                       -- 两层默认映射（hot: <leader>d*，cold: <localleader>d*）
+require("dap-ui.keymaps").apply()                       -- 两层默认映射（hot: <leader>d*，含 `<leader>dL` 打开日志；cold: <localleader>d*）
 require("dap-ui.keymaps").apply({ defaults = false, mappings = { ... } })
 ```
 
@@ -116,9 +118,11 @@ require("dap-ui.keymaps").apply({
 | `exceptions [filter]`（别名 `edit`） | 异常断点表单（多选 adapter 支持的过滤器） |
 | `watch <expr>` | 添加监视表达式 |
 | `eval [expr]` | 在当前帧求值并输出到 console |
-| `hover` | 在光标处求值并弹出浮窗（等同 `K`） |
+| `hover` | 在光标处求值并弹出浮窗（等同 `K`；`hover.enabled = false` 时 `K` 不覆盖、保留 LSP hover） |
 | `repl [expr]` | 面板 REPL section 求值 |
-| `log` / `log-level [level]` | 线日志 section（开启日志后出现）/ 设置日志级别（error/warn/info/debug） |
+| `menu` | 用 `vim.ui.select` 选择并打开 panel section（默认映射 `<leader>dm`） |
+| `log` / `log-level [level]` | 线日志 section（开启日志后出现）/ 设置日志级别（菜单用 `●` 标出当前等级；off/error/warn/info/debug，持久化到 `stdpath("state")/dap-core/log.json`） |
+| `:DapShowLog` | 在独立分屏查看当前线日志（默认关闭，需先开启日志） |
 | `memory [addr|expr]` / `disasm` | 内存 / 反汇编 section；`disasm` 触发刷新 |
 | `modules [modules|sources]` | 模块 / 已加载源码列表 |
 | `sessions` / `frame [next\|prev]` | 会话 section（多会话时出现）/ 切栈帧 |
@@ -129,13 +133,14 @@ require("dap-ui.keymaps").apply({
 
 ### 停止自动关闭（auto_close）
 
-`dapview` 下默认开启 `auto_close`：会话结束时自动关闭 dapview 窗口并把焦点还给之前的源码窗口：
+`dapview` 下默认开启 `auto_close`：**只有用户主动停止**（如 `<leader>ds`、`:DapCoreUI stop`、控制条 terminate/disconnect）才自动关闭 dapview 窗口并把焦点还给之前的源码窗口；自然结束、启动失败、调试目标异常退出都保留面板方便查看结果：
 
 ```lua
 require("dap-ui").setup({
   dapview = {
     auto_close = {
       enabled = true,          -- 总开关
+      only_user_stop = true,   -- 仅用户主动停止才关闭（非用户停止保留面板）
       on_terminated = true,    -- adapter 发 terminated 时关闭
       on_exited = false,       -- 进程退出（含自然退出）时关闭；默认关闭以保留退出码/输出
       on_closed = true,        -- 会话断开/关闭时关闭
@@ -190,8 +195,8 @@ require("dap-ui").setup({
   },
   stopped = { enabled = true, jump = true, hl_group = "DapCoreStoppedLine", priority = 200 },
   inline = { enabled = true, scope = "all", position = "inline", max = 50, count = 100, max_len = 60 },
-  hover = { enabled = true, on_cursor_hold = false },
-  terminal = { enabled = true, height = 10, auto_close = true, keep_focus = false },
+  hover = { enabled = true, on_cursor_hold = false }, -- 同时控制调试会话中 K 是否覆盖为 DAP hover
+  terminal = { enabled = true, height = 10, auto_close = true, keep_focus = false }, -- false：不弹终端窗口，后台接管 runInTerminal
   statusline = true,
   ui_highlight = true, -- false：关闭内置装饰性高亮（保留功能与显式 highlights 配置）
   dapview = {
@@ -199,7 +204,7 @@ require("dap-ui").setup({
       show = true,
       default_section = "watches",
       sections = { "watches", "scopes", "exceptions", "breakpoints", "threads", "disasm", "memory", "repl", "sessions", "console", "streams", "log", "streams", "log" }, -- 可加 "modules"
-      controls = { enabled = true, position = "right", mode = "float" }, -- mode = "winbar" 可放回 winbar
+      controls = { enabled = true, position = "right", mode = "float" }, -- position = "left"|"right"；mode = "winbar" 可放回 winbar
       separators = { "", "  " },
     },
     windows = { position = "below", size = 0.25 }, -- below | above | left | right
@@ -227,7 +232,7 @@ require("dap-ui").setup({
 - Threads section：`<CR>` 切帧、`x` 排除调用者（js-debug）
 - Scopes：`<CR>` 展开/收起、`s` 改变量、`y` 复制、`w` 加监视
 - Watches：`<CR>` 刷新/展开、`a`/`i` 添加、`e` 编辑、`d` 删除、`c` 复制
-- Exceptions：`<CR>` 切换、`s` 条件、`x` 清条件
+- Exceptions：`<CR>` 切换、`s` 条件、`x` 清条件；异常停住时自动切到此 section，并显示 core 捕获的 `exceptionInfo`（类型、消息、堆栈、innerException）
 - Breakpoints 分组显示（按文件），行尾显示 condition / hit / log / ×命中次数；函数断点等运行期解析出的位置作为缩进子行显示（`↳ file:line`），本次命中的位置标 `▶`；函数断点命中时状态显示 `function <name>`
 - Form：`dap-ui.prompt_lines` 行下单浮窗多字段行表单（Tab 切字段、Up/Down 历史、`<C-s>`/`<CR>` 提交、`<Esc>` 取消、LSP 补全，光标移离锚点行自动关闭）；`dap-ui.breakpoint_menu` 行下断点类型菜单；旧的 `dap-ui.prompt._open` 多浮窗表单保留给非断点表单
 

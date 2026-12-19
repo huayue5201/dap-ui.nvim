@@ -470,14 +470,25 @@ end
 
 function M.set_log_level(level)
 	local desc = {
+		off = "disabled",
 		error = "errors only",
 		warn = "warnings and errors",
 		info = "info (default)",
 		debug = "debug (verbose)",
 	}
+	local function current_level()
+		local api = core().log()
+		return api.enabled() and api.level() or "off"
+	end
 	local function set(choice)
-		if choice then
-			core().log({ level = choice })
+		if not choice or choice == current_level() then
+			return
+		end
+		if choice == "off" then
+			core().log({ enabled = false, persist = true })
+			notify("log = off")
+		else
+			core().log({ enabled = true, level = choice, persist = true })
 			notify("log level = " .. choice)
 		end
 	end
@@ -489,12 +500,66 @@ function M.set_log_level(level)
 		end
 		return
 	end
-	vim.ui.select({ "error", "warn", "info", "debug" }, {
-		prompt = "dap-core log level:",
+	local cur = current_level()
+	vim.ui.select({ "off", "error", "warn", "info", "debug" }, {
+		prompt = ("dap-core log level (current: %s):"):format(cur),
 		format_item = function(item)
-			return ("%-6s %s"):format(item, desc[item] or "")
+			local marker = item == cur and "● " or "  "
+			return ("%s%-6s %s"):format(marker, item, desc[item] or "")
 		end,
 	}, set)
+end
+
+local log_buf = nil
+
+--- Open (or refresh) a standalone buffer showing the dap-core wire/execution log.
+function M.show_log()
+	local api = vim.api
+	local log = core().log()
+	local lines = {}
+	if type(log.tail) == "function" then
+		local ok, tail = pcall(log.tail, 500)
+		if ok and type(tail) == "table" then
+			lines = tail
+		end
+	end
+	if #lines == 0 then
+		local enabled = type(log.enabled) == "function" and log.enabled()
+		if enabled then
+			lines = { "(no log entries yet)" }
+		else
+			lines = { "dap-core: log disabled; enable with :DapCoreUI log-level debug" }
+		end
+	end
+	if not (log_buf and api.nvim_buf_is_valid(log_buf)) then
+		log_buf = api.nvim_create_buf(false, true)
+		vim.bo[log_buf].buftype = "nofile"
+		vim.bo[log_buf].bufhidden = "hide"
+		vim.bo[log_buf].swapfile = false
+		vim.bo[log_buf].filetype = "dap-log"
+		pcall(api.nvim_buf_set_name, log_buf, "dap://log")
+	end
+	vim.bo[log_buf].modifiable = true
+	api.nvim_buf_set_lines(log_buf, 0, -1, false, lines)
+	vim.bo[log_buf].modifiable = false
+	local win = vim.fn.bufwinid(log_buf)
+	if win == -1 then
+		vim.cmd("split")
+		win = api.nvim_get_current_win()
+		api.nvim_win_set_buf(win, log_buf)
+	else
+		api.nvim_set_current_win(win)
+	end
+	vim.wo[win].wrap = false
+	vim.wo[win].number = false
+	vim.wo[win].relativenumber = false
+	api.nvim_win_set_cursor(win, { #lines, 0 })
+	vim.keymap.set("n", "q", function()
+		if vim.fn.winnr("$") > 1 then
+			vim.cmd("close")
+		end
+	end, { buffer = log_buf, desc = "Close DAP log" })
+	vim.keymap.set("n", "R", M.show_log, { buffer = log_buf, desc = "Refresh DAP log" })
 end
 
 function M.cursor_expression()
@@ -591,6 +656,10 @@ end
 
 function M.sessions()
 	open_section("sessions")
+end
+
+function M.menu()
+	require("dap-ui.menu").open()
 end
 
 function M.dispatch(fargs, raw)
@@ -711,6 +780,9 @@ function M.dispatch(fargs, raw)
 		end,
 		log = function()
 			open_section("log")
+		end,
+		menu = function()
+			M.menu()
 		end,
 		["log-level"] = function()
 			M.set_log_level(rest)
@@ -871,6 +943,7 @@ local COMPLETIONS = {
 	"repl",
 	"log",
 	"log-level",
+	"menu",
 	"watch",
 	"memory",
 	"disasm",
@@ -934,18 +1007,23 @@ function M.completions(arglead, cmdline)
 	return out
 end
 
---- Create the `:DapCoreUI` user command (idempotent if already defined by plugin/).
+--- Create the `:DapCoreUI` and `:DapShowLog` user commands (idempotent).
 function M.define()
-	if vim.fn.exists(":DapCoreUI") == 2 then
-		return
+	if vim.fn.exists(":DapCoreUI") ~= 2 then
+		vim.api.nvim_create_user_command("DapCoreUI", function(args)
+			M.dispatch(args.fargs, args.args)
+		end, {
+			nargs = "*",
+			complete = M.completions,
+			desc = "dap-ui: control debug session, breakpoints and UI",
+		})
 	end
-	vim.api.nvim_create_user_command("DapCoreUI", function(args)
-		M.dispatch(args.fargs, args.args)
-	end, {
-		nargs = "*",
-		complete = M.completions,
-		desc = "dap-ui: control debug session, breakpoints and UI",
-	})
+	if vim.fn.exists(":DapShowLog") ~= 2 then
+		vim.api.nvim_create_user_command("DapShowLog", M.show_log, {
+			nargs = 0,
+			desc = "dap-ui: show debug wire/execution log",
+		})
+	end
 end
 
 return M

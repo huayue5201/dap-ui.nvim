@@ -174,6 +174,23 @@ describe("尼尔森原则相关纯函数", function()
 		assert_eq(3, #lines)
 	end)
 
+	it("帮助分组把当前页按键放在通用按键之前", function()
+		local lines = help_mod.format_groups("Current view: Watches", {
+			{ lhs = "e", desc = "dap-view: edit" },
+			{ lhs = "<CR>", desc = "dap-view: refresh/expand" },
+		}, {
+			{ lhs = "q", desc = "dap-view: close" },
+			{ lhs = "g?", desc = "dap-view: help" },
+		})
+		local body = table.concat(lines, "\n")
+		local page_pos = body:find("Current page", 1, true)
+		local general_pos = body:find("General", 1, true)
+		assert_true(page_pos ~= nil and general_pos ~= nil and page_pos < general_pos)
+		assert_true(body:find("edit", 1, true) ~= nil)
+		assert_true(body:find("dap-view:", 1, true) == nil)
+		assert_true(body:find("close", 1, true) ~= nil)
+	end)
+
 	it("状态模型与短状态：进度只在 starting 出现", function()
 		local r = require("dap-ui.render")
 		local starting = {

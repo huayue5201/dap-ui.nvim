@@ -20,7 +20,7 @@ vim.fn.writefile({
 	"print(total)",
 }, script)
 
-core.setup({ watch_state = false })
+core.setup({ watch_state = false, log = { enabled = false } })
 ui.setup({
 	layout = "dapview",
 	dapview = { windows = { size = 0.3, position = "below" } },

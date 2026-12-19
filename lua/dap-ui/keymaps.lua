@@ -121,6 +121,12 @@ M.actions = {
 	toggle_log = function()
 		require("dap-ui.dapview").switch_section("log")
 	end,
+	show_log = function()
+		require("dap-ui.commands").show_log()
+	end,
+	ui_menu = function()
+		require("dap-ui.commands").menu()
+	end,
 	toggle_repl_buffer = function()
 		require("dap-ui.dapview").switch_section("repl")
 	end,
@@ -311,6 +317,8 @@ M.defaults = {
 	["<leader>dB"] = { action = "breakpoint_menu", desc = "dap: breakpoint type menu" },
 	["<leader>dc"] = { action = "run_to_cursor", desc = "dap: run to cursor" },
 	["<leader>du"] = { action = "toggle_panel", desc = "dap: toggle panel" },
+	["<leader>dL"] = { action = "show_log", desc = "dap: show log" },
+	["<leader>dm"] = { action = "ui_menu", desc = "dap: UI menu" },
 	["<leader>d?"] = { action = "help", desc = "dap: help" },
 	["]B"] = { action = "next_breakpoint", desc = "dap: next breakpoint" },
 	["[B"] = { action = "prev_breakpoint", desc = "dap: previous breakpoint" },

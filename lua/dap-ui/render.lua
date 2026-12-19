@@ -6,6 +6,8 @@
 --   * 输出是数据（行/文本/高亮组/优先级），由 view 层决定怎么贴到屏幕上；
 --   * 同一行多个断点合成一个 sign，附带数量，而不是叠一堆 sign 抢位置。
 
+local exception_fmt = require("dap-ui.exception")
+
 local M = {}
 
 -- 状态 → 符号。顺序即"注意力优先级"：越高越需要用户看。
@@ -325,6 +327,7 @@ function M.status_model(snap, opts)
 	elseif phase == "stopped" then
 		model.state = "paused"
 		model.reason = s.stopped and s.stopped.reason or nil
+		model.exception = s.stopped and s.stopped.exception or nil
 		-- 函数断点命中时把函数名带出来（区别于普通断点）
 		for _, bp in ipairs((snap.breakpoints and snap.breakpoints.list) or {}) do
 			if bp.kind == "function" and bp.last_hit and bp.last_hit.session_id == s.id then
@@ -368,8 +371,11 @@ function M.status_text(snap, opts)
 		base = "⏸ paused"
 		if m.function_name then
 			base = base .. " (function " .. tostring(m.function_name) .. ")"
-		elseif m.reason == "exception" or m.reason == "entry" then
-			base = base .. " (" .. m.reason .. ")"
+		elseif m.reason == "exception" or m.reason == "raise" then
+			local summary = m.exception and exception_fmt.summary(m.exception) or nil
+			base = base .. (summary and (" (exception: " .. utf8_part(summary, 40) .. ")") or " (exception)")
+		elseif m.reason == "entry" then
+			base = base .. " (entry)"
 		end
 	elseif m.state == "exited" then
 		base = "■ exited"

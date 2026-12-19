@@ -13,6 +13,7 @@ describe("dap-ui commands", function()
 		assert_true(set["launch"])
 		assert_true(set["continue"])
 		assert_true(set["toggle-breakpoint"])
+		assert_true(set["menu"])
 	end)
 
 	it("filters completions by prefix", function()
@@ -59,6 +60,8 @@ describe("dap-ui commands", function()
 			"goto_line",
 			"step_frame",
 			"set_log_level",
+			"show_log",
+			"menu",
 			"add_watch",
 			"memory",
 			"sessions",

@@ -15,9 +15,11 @@ local Model = require("dap-ui.panel.model")
 local prompt = require("dap-ui.prompt")
 local repl = require("dap-ui.repl")
 local help_mod = require("dap-ui.dapview.help")
+local location_mod = require("dap-ui.dapview.location")
 local controls_mod = require("dap-ui.dapview.controls")
 local status_mod = require("dap-ui.status")
 local render_status = require("dap-ui.render")
+local exception_fmt = require("dap-ui.exception")
 
 local M = {}
 
@@ -153,6 +155,7 @@ local DEFAULT_KEYMAPS = {
 		set_value = "s",
 		copy_value = "y",
 		add_watch = "w",
+		jump_to_location = "gd",
 	},
 	watches = {
 		toggle = { "<CR>", "<2-LeftMouse>" },
@@ -161,6 +164,7 @@ local DEFAULT_KEYMAPS = {
 		append_expression = "a",
 		insert_expression = "i",
 		edit_expression = "e",
+		jump_to_location = "gd",
 	},
 	exceptions = { toggle_filter = { "<CR>", "<2-LeftMouse>" }, set_condition = "s", clear_condition = "x" },
 	sessions = { switch_session = { "<CR>", "<2-LeftMouse>" } },
@@ -218,6 +222,9 @@ local cfg = {
 	highlights = {},
 	auto_close = {
 		enabled = true,
+		-- 只有用户主动停止（:DapCoreUI stop / <leader>ds / 控制条 terminate 等）才关闭；
+		-- 自然结束、启动失败、调试目标异常退出都保留面板方便查看结果。
+		only_user_stop = true,
 		-- 哪类会话结束算"停止调试"：adapter 的 terminated / 进程 exited / 会话断开 closed
 		on_terminated = true,
 		on_exited = false,
@@ -241,6 +248,9 @@ local shared = {
 	console_filter = nil,
 }
 
+-- 记录哪些会话是用户主动停止的（session.stopping 且非 restart）。
+local user_stops = {}
+
 local function new_view(allowed_sections, default_section)
 	return {
 		win = nil,
@@ -253,6 +263,7 @@ local function new_view(allowed_sections, default_section)
 		rows = {},
 		cursor_by_section = {},
 		attached_maps = {},
+		general_maps = {},
 		allowed_sections = allowed_sections,
 	}
 end
@@ -346,6 +357,11 @@ local HL_LINKS = {
 	BreakpointHit = { link = "Visual", fallbacks = { "CursorLine", "DiagnosticVirtualTextWarn" } },
 	ExceptionFilterEnabled = { link = "DiagnosticOk", fallbacks = { "String", "Type" } },
 	ExceptionFilterDisabled = { link = "DiagnosticError", fallbacks = { "Comment", "Error" } },
+	ExceptionTitle = { link = "DiagnosticError", fallbacks = { "ErrorMsg", "Error" } },
+	ExceptionType = { link = "Type", fallbacks = { "Keyword", "DiagnosticWarn" } },
+	ExceptionMessage = { link = "DiagnosticError", fallbacks = { "ErrorMsg", "Error" } },
+	ExceptionStack = { link = "Comment", fallbacks = { "NonText" } },
+	ExceptionCausedBy = { link = "DiagnosticWarn", fallbacks = { "WarningMsg" } },
 	Tab = { link = "TabLine", fallbacks = { "StatusLineNC" } },
 	TabSeparator = { link = "Comment" },
 	TabKey = { link = "Special", fallbacks = { "Keyword", "Function", "Constant" } },
@@ -988,10 +1004,26 @@ local function render_exceptions()
 		empty_view("No active session")
 		return
 	end
+	local stopped = session.stopped
+	local info = stopped and stopped.exception
+	local info_err = stopped and stopped.exception_error
 	local filters = s.exception_filters or {}
-	if #filters == 0 then
+	if #filters == 0 and not info and not info_err then
 		empty_view("Not supported by the debug adapter")
 		return
+	end
+	local lines, hls = {}, {}
+	local function append(text, hl)
+		local idx = #lines
+		lines[#lines + 1] = tostring(text)
+		hls[#hls + 1] = { idx, 0, #lines[#lines], hl }
+	end
+	if info then
+		for _, row in ipairs(exception_fmt.lines(info)) do
+			append(row.text, row.hl)
+		end
+	elseif info_err then
+		append("Exception info unavailable: " .. tostring(info_err.message or info_err.code or info_err), "DapViewMissingData")
 	end
 	local enabled = {}
 	for _, bp in ipairs((s.breakpoints or {}).list or {}) do
@@ -999,7 +1031,9 @@ local function render_exceptions()
 			enabled[bp.payload.filter] = bp
 		end
 	end
-	local lines, hls = {}, {}
+	if (info or info_err) and #filters > 0 then
+		lines[#lines + 1] = ""
+	end
 	for _, f in ipairs(filters) do
 		local name = f.filter
 		local on = enabled[name] ~= nil
@@ -1653,7 +1687,11 @@ function M.refresh_controls()
 		controls_mod.close()
 		return
 	end
-	controls_mod.update({ panel_win = anchor.win, items = control_items() })
+	controls_mod.update({
+		panel_win = anchor.win,
+		items = control_items(),
+		position = (cfg.winbar.controls or {}).position or "right",
+	})
 end
 
 function M.controls_winid()
@@ -1918,6 +1956,7 @@ local function fold_mouse_expr()
 end
 
 local function attach_fold_mouse(buf)
+	state.general_maps[vim.api.nvim_replace_termcodes("<LeftMouse>", true, true, true)] = true
 	map_expr(buf, "n", "<LeftMouse>", fold_mouse_expr, "dap-view: click fold")
 end
 
@@ -1932,7 +1971,7 @@ local function load_file_buf(path)
 	return bufnr
 end
 
-local function show_file_in_win(win, path, line)
+local function show_file_in_win(win, path, line, column)
 	local bufnr = load_file_buf(path)
 	local ok = pcall(vim.api.nvim_win_call, win, function()
 		if bufnr == -1 or vim.api.nvim_win_get_buf(win) ~= bufnr then
@@ -1943,30 +1982,34 @@ local function show_file_in_win(win, path, line)
 			end
 		end
 		if line then
-			pcall(vim.api.nvim_win_set_cursor, 0, { line, 0 })
+			local count = vim.api.nvim_buf_line_count(0)
+			local lnum = math.max(1, math.min(tonumber(line) or 1, count))
+			local text = vim.api.nvim_buf_get_lines(0, lnum - 1, lnum, false)[1] or ""
+			local col = math.max(0, math.min((tonumber(column) or 1) - 1, #text))
+			pcall(vim.api.nvim_win_set_cursor, 0, { lnum, col })
 		end
 	end)
 	return ok
 end
 
-local function open_file(path, line)
+local function open_file(path, line, column)
 	if not path or path == "" then
 		return false
 	end
 	if vim.in_fast_event() then
 		vim.schedule(function()
-			open_file(path, line)
+			open_file(path, line, column)
 		end)
 		return true
 	end
 	for _, w in ipairs(vim.api.nvim_list_wins()) do
 		if not view_for_win(w) and vim.api.nvim_win_is_valid(w) then
-			if show_file_in_win(w, path, line) then
+			if show_file_in_win(w, path, line, column) then
 				return true
 			end
 		end
 	end
-	return show_file_in_win(vim.api.nvim_get_current_win(), path, line)
+	return show_file_in_win(vim.api.nvim_get_current_win(), path, line, column)
 end
 
 local function is_float_win(w)
@@ -1980,6 +2023,17 @@ local function jump_to_source_window()
 		end
 	end
 	return nil
+end
+
+local function open_location(path, line, column)
+	if not path or path == "" then
+		return false
+	end
+	local win = jump_to_source_window()
+	if win then
+		return show_file_in_win(win, path, line, column)
+	end
+	return open_file(path, line, column)
 end
 
 local function jump_to_frame(row)
@@ -1996,6 +2050,185 @@ local function jump_to_frame(row)
 		end
 	end
 	M.render()
+end
+
+local function positive_location_ref(value)
+	if type(value) == "number" and value > 0 then
+		return value
+	end
+	return nil
+end
+
+local function row_location_info(row)
+	if not row then
+		return nil
+	end
+	if row.kind == "watch" then
+		local w = row.watch or {}
+		local r = w.result or {}
+		local expressions = {}
+		local expr = row.expression or w.expression
+		if type(expr) == "string" and expr ~= "" then
+			expressions[1] = expr
+		end
+		return {
+			expressions = expressions,
+			declaration = positive_location_ref(r.declaration_location_reference or r.declarationLocationReference),
+			value = positive_location_ref(r.value_location_reference or r.valueLocationReference),
+		}
+	elseif row.kind == "var" then
+		local v = row.variable or {}
+		local expressions = {}
+		local evaluate_name = v.evaluateName or v.evaluate_name
+		if type(evaluate_name) == "string" and evaluate_name ~= "" then
+			expressions[#expressions + 1] = evaluate_name
+		end
+		if type(v.name) == "string" and v.name ~= "" then
+			expressions[#expressions + 1] = v.name
+		end
+		return {
+			expressions = expressions,
+			declaration = positive_location_ref(v.declarationLocationReference or v.declaration_location_reference),
+			value = positive_location_ref(v.valueLocationReference or v.value_location_reference),
+		}
+	end
+	return nil
+end
+
+local function source_lines_at(path)
+	local bufnr = vim.fn.bufnr(path)
+	if bufnr ~= -1 and vim.api.nvim_buf_is_loaded(bufnr) then
+		return vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)
+	end
+	local ok, lines = pcall(vim.fn.readfile, path)
+	if ok and type(lines) == "table" then
+		return lines
+	end
+	return nil
+end
+
+local function lsp_definition_at(bufnr, line, column)
+	if bufnr == -1 or type(vim.lsp) ~= "table" or type(vim.lsp.buf_request_sync) ~= "function" then
+		return nil
+	end
+	local params = {
+		textDocument = { uri = vim.uri_from_bufnr(bufnr) },
+		position = { line = math.max(0, line - 1), character = math.max(0, column - 1) },
+	}
+	local ok, responses = pcall(vim.lsp.buf_request_sync, bufnr, "textDocument/definition", params, 300)
+	if not ok or type(responses) ~= "table" then
+		return nil
+	end
+	for _, resp in pairs(responses) do
+		local loc = location_mod.lsp_location(resp and resp.result)
+		if loc then
+			local path = vim.uri_to_fname(loc.uri)
+			if type(path) == "string" and path ~= "" then
+				return { path = path, line = loc.line, column = loc.column }
+			end
+		end
+	end
+	return nil
+end
+
+local function heuristic_jump_to_location(info)
+	if not info then
+		return
+	end
+	local frame = state.model and state.model:selected_frame_node()
+	local src = frame and frame.source or {}
+	local path = src.path
+	if type(path) ~= "string" or path == "" then
+		vim.notify("dap-view: current frame has no source path", vim.log.levels.INFO)
+		return
+	end
+	local lines = source_lines_at(path)
+	if not lines then
+		vim.notify("dap-view: cannot read " .. path, vim.log.levels.INFO)
+		return
+	end
+	local hit
+	for _, expr in ipairs(info.expressions or {}) do
+		local cand = location_mod.expression_identifier(expr)
+		if cand then
+			local found = location_mod.find_identifier(lines, cand, frame.line)
+			if found then
+				hit = found
+				break
+			end
+		end
+	end
+	if not hit then
+		local fallback_id
+		for _, expr in ipairs(info.expressions or {}) do
+			fallback_id = fallback_id or location_mod.expression_identifier(expr)
+		end
+		vim.notify("dap-view: cannot locate " .. tostring(fallback_id or "variable"), vim.log.levels.INFO)
+		return
+	end
+	local bufnr = load_file_buf(path)
+	if bufnr ~= -1 then
+		local loc = lsp_definition_at(bufnr, hit.line, hit.column)
+		if loc then
+			open_location(loc.path, loc.line, loc.column)
+			return
+		end
+	end
+	open_location(path, hit.line, hit.column)
+end
+
+local function jump_to_location()
+	local row = current_row()
+	local info = row_location_info(row)
+	if not info then
+		return
+	end
+	local function fallback()
+		if vim.in_fast_event() then
+			vim.schedule(function()
+				heuristic_jump_to_location(info)
+			end)
+		else
+			heuristic_jump_to_location(info)
+		end
+	end
+	local ref = info.declaration or info.value
+	local caps = snap().capabilities
+	if ref and type(caps) == "table" and caps.supportsLocationsRequest == true and state.core then
+		local done = false
+		local function use_standard(err, body)
+			if done then
+				return
+			end
+			local path = body and body.source and body.source.path
+			local line = body and body.line
+			if not err and type(path) == "string" and path ~= "" and type(line) == "number" then
+				done = true
+				local function jump()
+					if not open_location(path, line, body.column) then
+						heuristic_jump_to_location(info)
+					end
+				end
+				if vim.in_fast_event() then
+					vim.schedule(jump)
+				else
+					jump()
+				end
+			else
+				done = true
+				fallback()
+			end
+		end
+		local ok = pcall(function()
+			state.core.query("locations", { location_reference = ref }, use_standard)
+		end)
+		if not ok and not done then
+			done = true
+			fallback()
+		end
+		return
+	end
+	fallback()
 end
 
 local function edit_watch(expression, opts)
@@ -2283,20 +2516,41 @@ local function switch_session()
 	end
 end
 
---- 帮助行（当前 buffer 的真实映射 → 文本）。
+local function lhs_key(lhs)
+	return vim.api.nvim_replace_termcodes(tostring(lhs or ""), true, true, true)
+end
+
+--- 帮助行（当前标签页真实映射 → 文本；当前页专属键置顶，通用键在下）。
 function M.help_lines()
-	local maps = {}
-	if state.buf and vim.api.nvim_buf_is_valid(state.buf) then
-		maps = vim.api.nvim_buf_get_keymap(state.buf, "n")
+	local view = current_view() or state
+	local win = vim.api.nvim_get_current_win()
+	local buf
+	if view_for_win(win) then
+		buf = vim.api.nvim_get_current_buf()
+	else
+		buf = view and view.buf or (state and state.buf)
 	end
-	local label = state.section or cfg.winbar.default_section or ""
+	local maps = {}
+	if buf and vim.api.nvim_buf_is_valid(buf) then
+		maps = vim.api.nvim_buf_get_keymap(buf, "n")
+	end
+	local general_set = (view and view.general_maps) or {}
+	local page_maps, general_maps = {}, {}
+	for _, m in ipairs(maps) do
+		if general_set[lhs_key(m.lhs)] then
+			general_maps[#general_maps + 1] = m
+		else
+			page_maps[#page_maps + 1] = m
+		end
+	end
+	local label = (view and view.section) or cfg.winbar.default_section or ""
 	local sc = section_config(label)
 	if sc and type(sc.label) == "string" then
 		label = sc.label
 	end
-	local lines = help_mod.format(maps, "Current view: " .. label)
+	local lines = help_mod.format_groups("Current view: " .. label, page_maps, general_maps)
 	lines[#lines + 1] = ""
-	lines[#lines + 1] = "  q close / g? help; see above for other keys (from this buffer's actual mappings)"
+	lines[#lines + 1] = "  q / Esc / g? close help"
 	return lines
 end
 
@@ -2359,32 +2613,49 @@ end
 ------------------------------------------------------------------
 
 local function attach_switch_keys(buf)
+	state.general_maps = {}
+	local function mark_general(lhs)
+		if type(lhs) == "table" then
+			for _, l in ipairs(lhs) do
+				mark_general(l)
+			end
+		elseif lhs ~= nil then
+			state.general_maps[lhs_key(lhs)] = true
+		end
+	end
 	for _, s in ipairs(section_list()) do
 		if s.keymap then
+			mark_general(s.keymap)
 			map(buf, "n", s.keymap, function()
 				M.switch_section(s.name)
 			end, "dap-view: " .. s.label)
 		end
 	end
+	mark_general(cfg.keymaps.base.next_view)
 	map(buf, "n", cfg.keymaps.base.next_view, function()
 		M.cycle_section(1)
 	end, "dap-view: next view")
+	mark_general(cfg.keymaps.base.prev_view)
 	map(buf, "n", cfg.keymaps.base.prev_view, function()
 		M.cycle_section(-1)
 	end, "dap-view: previous view")
+	mark_general(cfg.keymaps.base.jump_to_first)
 	map(buf, "n", cfg.keymaps.base.jump_to_first, function()
 		local list = section_list()
 		if list[1] then
 			M.switch_section(list[1].name)
 		end
 	end, "dap-view: first view")
+	mark_general(cfg.keymaps.base.jump_to_last)
 	map(buf, "n", cfg.keymaps.base.jump_to_last, function()
 		local list = section_list()
 		if list[#list] then
 			M.switch_section(list[#list].name)
 		end
 	end, "dap-view: last view")
+	mark_general(cfg.keymaps.base.help)
 	map(buf, "n", cfg.keymaps.base.help, show_help, "dap-view: help")
+	mark_general("q")
 	map(buf, "n", "q", function()
 		M.close()
 	end, "dap-view: close")
@@ -2448,6 +2719,9 @@ local function attach_section_keys(buf)
 		map(buf, "n", cfg.keymaps.scopes.set_value, set_variable_value, "dap-view: set variable value")
 		map(buf, "n", cfg.keymaps.scopes.copy_value, copy_scope_value, "dap-view: copy value")
 		map(buf, "n", cfg.keymaps.scopes.add_watch, add_variable_watch, "dap-view: add to watches")
+		if cfg.keymaps.scopes.jump_to_location then
+			map(buf, "n", cfg.keymaps.scopes.jump_to_location, jump_to_location, "dap-view: go to definition")
+		end
 	elseif state.section == "watches" then
 		map(buf, "n", cfg.keymaps.watches.toggle, toggle_watch, "dap-view: refresh/expand")
 		map(buf, "n", cfg.keymaps.watches.copy_value, copy_value, "dap-view: copy value")
@@ -2455,6 +2729,9 @@ local function attach_section_keys(buf)
 		map(buf, "n", cfg.keymaps.watches.append_expression, add_watch, "dap-view: add")
 		map(buf, "n", cfg.keymaps.watches.insert_expression, add_watch, "dap-view: insert")
 		map(buf, "n", cfg.keymaps.watches.edit_expression, edit_watch_expression, "dap-view: edit")
+		if cfg.keymaps.watches.jump_to_location then
+			map(buf, "n", cfg.keymaps.watches.jump_to_location, jump_to_location, "dap-view: go to definition")
+		end
 	elseif state.section == "breakpoints" then
 		map(buf, "n", cfg.keymaps.breakpoints.jump_to_breakpoint, breakpoint_jump, "dap-view: jump to breakpoint")
 		if cfg.keymaps.breakpoints.toggle_breakpoint then
@@ -2899,7 +3176,7 @@ local function maybe_auto_close(event, payload)
 	if type(ac) ~= "table" or not ac.enabled then
 		return false
 	end
-	if payload and payload.reason == "restart" then
+	if payload and (payload.reason == "restart" or payload.restart) then
 		return false
 	end
 	if event == "session.terminated" and not ac.on_terminated then
@@ -2914,6 +3191,12 @@ local function maybe_auto_close(event, payload)
 	if ac.only_when_idle ~= false then
 		local sid = payload and payload.session_id
 		if other_active_sessions(sid) then
+			return false
+		end
+	end
+	if ac.only_user_stop ~= false then
+		local sid = payload and payload.session_id
+		if not (sid and user_stops[sid]) then
 			return false
 		end
 	end
@@ -2971,7 +3254,24 @@ function M.on_event(event, payload)
 		if cfg.auto_open and not M.is_open() then
 			M.open()
 		end
+		if M.is_open() and (payload and (payload.reason == "exception" or payload.reason == "raise")) then
+			local v = resolve_section_view("exceptions")
+			if v and v.section ~= "exceptions" then
+				M.switch_section("exceptions")
+			end
+		end
 		schedule_render()
+	elseif event == "session.exception" then
+		if payload and payload.exception then
+			state.model:console_append("── exception: " .. tostring(exception_fmt.summary(payload.exception) or "exception"), "error")
+		elseif payload and payload.error then
+			state.model:console_append("── exception info unavailable: " .. tostring(payload.error.message or payload.error.code or payload.error), "error")
+		end
+		schedule_render()
+	elseif event == "session.stopping" then
+		if payload and payload.session_id and payload.reason ~= "restart" then
+			user_stops[payload.session_id] = true
+		end
 	elseif event == "session.continued" then
 		state.model:reset({ keep_thread = true })
 		schedule_render()
@@ -3031,7 +3331,11 @@ function M.on_event(event, payload)
 		M.switch_section("console")
 		schedule_render()
 	elseif event == "session.terminated" or event == "session.closed" then
-		if maybe_auto_close(event, payload) then
+		local closed = maybe_auto_close(event, payload)
+		if event == "session.closed" and payload and payload.session_id then
+			user_stops[payload.session_id] = nil
+		end
+		if closed then
 			return
 		end
 		state.model:reset()
@@ -3172,8 +3476,8 @@ function M.redraw()
 	M.render()
 end
 
-function M.open_file(path, line)
-	return open_file(path, line)
+function M.open_file(path, line, column)
+	return open_file(path, line, column)
 end
 
 local function append_console(text, kind)
@@ -3222,14 +3526,19 @@ function M.data_breakpoint(row)
 end
 
 function M.exception_info()
-	if not state.model or not state.model.selected_frame then
+	local s = snap()
+	local session = current_session(s)
+	local stopped = session and session.stopped
+	local thread_id = stopped and stopped.thread_id or (state.model and state.model.selected_thread)
+	if not thread_id then
+		M.dump("exceptionInfo", "✕ no stopped thread", true)
 		return nil
 	end
-	core_mod.query("exception_info", { frame_id = state.model.selected_frame }, function(err, body)
+	core_mod.query("exception_info", { thread_id = thread_id }, function(err, body)
 		if err then
 			M.dump("exceptionInfo", "✕ " .. tostring(err.message or err), true)
 		else
-			M.dump("exceptionInfo", vim.inspect and vim.inspect(body) or tostring(body))
+			M.dump("exceptionInfo", exception_fmt.text(body))
 		end
 	end)
 	return true

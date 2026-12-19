@@ -109,6 +109,24 @@ describe("dap-ui.render", function()
 			render.status_text({ sessions = { { phase = "stopped", stopped = { reason = "exception" } } } })
 		)
 		assert_eq(
+			"⏸ paused (exception: ValueError: kaboom)",
+			render.status_text({
+				sessions = {
+					{
+						phase = "stopped",
+						stopped = {
+							reason = "raise",
+							exception = {
+								exceptionId = "ValueError",
+								description = "kaboom",
+								details = { typeName = "ValueError", message = "kaboom" },
+							},
+						},
+					},
+				},
+			})
+		)
+		assert_eq(
 			"⏸ paused (function foo)",
 			render.status_text({
 				sessions = { { id = "s1", phase = "stopped", stopped = { reason = "breakpoint" } } },

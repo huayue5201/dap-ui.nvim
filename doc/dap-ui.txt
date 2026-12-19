@@ -46,8 +46,10 @@ with `keymaps.apply`.
     terminal = { enabled = true },
   })
 <
-`:DapCoreUI` is registered automatically by plugin/dap-ui.lua. Use
-`:DapCoreUI help` (or `g?` inside the panel) for key help.
+`:DapCoreUI` and `:DapShowLog` are registered automatically by
+plugin/dap-ui.lua. `:DapShowLog` opens the current wire log in a split
+(`q` closes, `R` refreshes). Use `:DapCoreUI help` (or `g?` inside the
+panel) for key help.
 
 ==============================================================================
 3. COMMANDS                                               *dap-ui-commands*
@@ -75,7 +77,10 @@ All actions are subcommands of `:DapCoreUI` (with completion):
     eval | hover | add-watch | refresh-watches | repl
     disasm | memory [addr] | modules [modules|sources]
     sessions | exceptions | goto | completions | exception-info
-    capabilities | status | log-level | log
+    capabilities | status | log-level [off|error|warn|info|debug] | log | menu
+
+`log-level` persists level/enabled/wire to stdpath("state")/dap-core/log.json;
+restored on dap.setup() unless setup({ log = ... }) is given explicitly.
   UI
     open [section] | close | toggle | refresh | panel
     help | discover
@@ -98,7 +103,7 @@ clear, `y` copy, `w` add watch.
 Optional global keymaps (see README; not applied by default). Two layers:
   hot  (<leader>d*): continue dr, stop ds, pause dp, step over dn,
                      step into di, step out do, breakpoint db, run-to-cursor dc,
-                     panel du, help d?
+                     panel du, show-log dL, UI menu dm, help d?
   cold (<localleader>d*): restart dX, launch-last dL, goto-line dg,
                      step-into-target dt, views dv*, logs dvl/dvL, watch dw,
                      memory dm/dM, eval da
@@ -120,7 +125,9 @@ or prompt = { style = "boxes" } (legacy multi-float form).
   stopped         { enabled, jump, highlight, hl_group, priority }
   inline          { enabled, scope, position, max, count, max_len }
   hover           { enabled, on_cursor_hold }
+                  enabled = false also leaves K unmapped (LSP hover).
   terminal        { enabled, split, auto_close, keep_focus }
+                  enabled = false runs runInTerminal without opening a window.
   statusline      { enabled }
   ui_highlight    true (default) | false
                     false skips built-in decorative highlights (breakpoint
@@ -140,13 +147,20 @@ Example `signs` customization:
     },
   })
 <
-`auto_close` (dapview): `{ enabled = true, on_terminated = true,
-on_exited = false, on_closed = true, only_when_idle = true,
-close_aux = false, quit_if_last = false, close_when_last = false }`.
-Closes the dapview window when the last session ends; `only_when_idle` keeps
-it open while other sessions are active; `quit_if_last` controls whether the
-last window is allowed to exit Neovim; `close_when_last` closes dapview when
-other windows are closed and only dapview windows remain.
+`auto_close` (dapview): `{ enabled = true, only_user_stop = true,
+on_terminated = true, on_exited = false, on_closed = true,
+only_when_idle = true, close_aux = false, quit_if_last = false,
+close_when_last = false }`.
+Closes the dapview window when the last session ends after a user-initiated
+stop (e.g. `:DapCoreUI stop`): natural exit, launch failure and debuggee
+errors keep the panel open. `only_user_stop = false` restores the old
+close-on-any-end behavior; `only_when_idle` keeps it open while other sessions
+are active; `quit_if_last` controls whether the last window is allowed to exit
+Neovim; `close_when_last` closes dapview when other windows are closed and only
+dapview windows remain.
+
+`winbar.controls.position` accepts `"right"` or `"left"`; it controls both the
+winbar control strip and the floating control toolbar.
 
 Dot-repeat: `keymaps.apply` wraps these actions for `.` (via `operatorfunc` +
 `g@_`): `toggle_breakpoint`, `toggle_breakpoint_enabled`, `delete_breakpoint`,
@@ -195,7 +209,8 @@ dapview groups: `DapViewTab`, `DapViewTabSelected`, `DapViewTabFill`,
 `DapViewTabSeparator`, `DapViewTabKey`, `DapViewTabKeySelected`,
 `DapViewFileName`, `DapViewLineNumber`, `DapViewThread`,
 `DapViewThreadStopped`, `DapViewFrameCurrent`, `DapViewBreakpointHit`, `DapViewWatch*`,
-`DapViewExceptionFilter*`, type groups `Boolean/String/Number/...`,
+`DapViewExceptionFilter*`, `DapViewException{Title,Type,Message,Stack,CausedBy}`,
+type groups `Boolean/String/Number/...`,
 `DapViewVirtualText`, `DapViewIcon<Name>` / `DapViewIcon<Name>Selected`.
 
 Hover groups: `DapHover*`.

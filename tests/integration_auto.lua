@@ -5,6 +5,7 @@
 --   nvim --headless -u NONE --cmd 'set rtp+=.' -l tests/integration_auto.lua
 
 vim.opt.rtp:append(vim.fn.getcwd())
+vim.g.dap_core_no_persist = 1
 
 local core = require("dap-core")
 require("dap-ext.adapters").install()
@@ -188,6 +189,28 @@ check(
 	"drift patched breakpoint line to 3",
 	core.snapshot().breakpoints.list[1].payload.line
 )
+
+local signs = require("dap-ui.signs")
+local bufnr = vim.api.nvim_get_current_buf()
+local function placed_line()
+	local rows = signs.placed(bufnr)
+	return rows and rows[1] and rows[1].line or -1
+end
+ui.refresh()
+vim.wait(300, function()
+	return placed_line() == 3
+end, 20)
+check(placed_line() == 3, "refresh keeps extmark line 3", placed_line())
+vim.api.nvim_buf_set_lines(0, 0, 0, false, { "# inserted again" })
+vim.wait(800, function()
+	return core.snapshot().breakpoints.list[1].payload.line == 4
+end, 20)
+check(
+	core.snapshot().breakpoints.list[1].payload.line == 4,
+	"drift tracks repeated edit to line 4",
+	core.snapshot().breakpoints.list[1].payload.line
+)
+check(placed_line() == 4, "repeated edit keeps extmark line 4", placed_line())
 
 -- 5) step-in-target 选择器
 local orig_select = vim.ui.select

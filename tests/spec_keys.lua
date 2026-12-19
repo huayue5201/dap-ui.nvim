@@ -46,7 +46,7 @@ describe("dap-ui 键位", function()
 		for _ in pairs(out) do
 			n = n + 1
 		end
-		assert_eq(21, n)
+		assert_eq(23, n)
 		local by_lhs = {}
 		for _, r in ipairs(registered) do
 			by_lhs[r.lhs] = r
@@ -59,6 +59,8 @@ describe("dap-ui 键位", function()
 		assert(by_lhs[",dt"], "启停断点默认键位")
 		assert(by_lhs[",dB"], "断点类型菜单默认键位")
 		assert(by_lhs[",dc"], "运行到光标默认键位")
+		assert(by_lhs[",dL"], "独立日志默认键位")
+		assert(by_lhs[",dm"], "UI 菜单默认键位")
 		assert(by_lhs["\\dg"], "执行指针跳到当前行（localleader）")
 		assert(by_lhs["\\dL"], "启动上次配置（localleader）")
 		assert(by_lhs["]B"], "下一个断点")

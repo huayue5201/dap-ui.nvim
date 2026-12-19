@@ -15,6 +15,8 @@ vim.fn.writefile({
 	"print(add(1, 2))",
 }, script)
 
+local log_state_file = vim.fn.tempname() .. "-log.json"
+vim.g.dap_core_log_file = log_state_file
 core.setup({})
 ui.setup({
 	dapview = { auto_open = true },
@@ -42,6 +44,7 @@ end
 
 -- 1) 命令已注册，且表单以英文标签打开
 check(vim.fn.exists(":DapCoreUI") == 2, "DapCoreUI command exists")
+check(vim.fn.exists(":DapShowLog") == 2, "DapShowLog command exists")
 vim.cmd("DapCoreUI breakpoint function")
 check(wait_prompt(), "function breakpoint opens form")
 local st = prompt.state()
@@ -141,9 +144,26 @@ check(ui.panel().model().section == "breakpoints", "panel switched to breakpoint
 vim.cmd("DapCoreUI breakpoint clear")
 check(#(core.snapshot().breakpoints.list or {}) == 0, "breakpoint clear removes all")
 vim.cmd("DapCoreUI log-level debug")
+local saved_log = vim.fn.filereadable(log_state_file) == 1 and table.concat(vim.fn.readfile(log_state_file)) or ""
+check(saved_log:find('"level":"debug"', 1, true) ~= nil, "log level persisted", saved_log)
 vim.cmd("DapCoreUI capabilities")
 vim.cmd("DapCoreUI sessions")
 check(ui.panel().model().section == "sessions", "sessions command switches section")
+local old_select = vim.ui.select
+local menu_item
+vim.ui.select = function(items, opts, on_choice)
+	check(opts and opts.prompt == "DAP UI section:", "menu uses vim.ui.select")
+	for _, item in ipairs(items) do
+		if item.name == "breakpoints" then
+			menu_item = item
+		end
+	end
+	on_choice(menu_item)
+end
+vim.cmd("DapCoreUI menu")
+vim.ui.select = old_select
+check(menu_item ~= nil, "menu lists breakpoint section")
+check(ui.panel().model().section == "breakpoints", "menu opens selected section")
 vim.cmd("DapCoreUI stop")
 check(
 	vim.wait(5000, function()
@@ -151,6 +171,37 @@ check(
 	end, 50),
 	"stop command terminates session"
 )
+vim.cmd("DapShowLog")
+local log_buf = vim.api.nvim_get_current_buf()
+check(vim.bo[log_buf].filetype == "dap-log", "DapShowLog opens dap-log buffer", vim.bo[log_buf].filetype)
+check(vim.fn.bufname(log_buf) == "dap://log", "DapShowLog buffer name", vim.fn.bufname(log_buf))
+check(#vim.api.nvim_buf_get_lines(log_buf, 0, -1, false) >= 1, "DapShowLog renders log lines")
+core.setup({})
+check(core.log().enabled() and core.log().level() == "debug", "persisted log restored on setup", tostring(core.log().level()))
+local old_select_log = vim.ui.select
+local log_menu_opts
+vim.ui.select = function(items, opts, on_choice)
+	log_menu_opts = opts
+	local rendered = {}
+	for _, item in ipairs(items) do
+		rendered[item] = opts.format_item(item)
+	end
+	check(opts.prompt == "dap-core log level (current: debug):", "log menu prompt shows current level", opts.prompt)
+	check(rendered.debug:sub(1, 5) == "● d", "log menu marks current level", rendered.debug)
+	check(rendered.off:sub(1, 2) == "  ", "log menu leaves other levels unmarked", rendered.off)
+	on_choice("debug")
+	log_menu_opts = rendered
+end
+os.remove(log_state_file)
+vim.cmd("DapCoreUI log-level")
+vim.ui.select = old_select_log
+check(type(log_menu_opts) == "table" and log_menu_opts.debug ~= nil, "log menu renders all levels")
+check(vim.fn.filereadable(log_state_file) == 0, "selecting current log level is a no-op")
+vim.cmd("DapCoreUI log-level off")
+core.setup({})
+check(not core.log().enabled(), "persisted off restored on setup")
+vim.g.dap_core_log_file = nil
+os.remove(log_state_file)
 
 if #failures > 0 then
 	print("FAILED: " .. table.concat(failures, ", "))

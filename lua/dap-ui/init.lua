@@ -164,16 +164,20 @@ function M.refresh()
 	end
 	pending = true
 	schedule(function()
-		pending = false
 		if not enabled then
+			pending = false
 			return
 		end
 		if cfg.signs.enabled then
+			pcall(function()
+				require("dap-ui.drift").reconcile_all()
+			end)
 			local ok, snap = pcall(ui_core().snapshot)
 			if ok and snap and snap.breakpoints then
 				signs.apply(snap.breakpoints.list)
 			end
 		end
+		pending = false
 	end)
 end
 
@@ -244,6 +248,12 @@ local function subscribe()
 		end
 		if panel then
 			panel.on_event("session.stopped", payload)
+		end
+	end)
+	on("session.exception", function(payload)
+		M.refresh()
+		if panel then
+			panel.on_event("session.exception", payload)
 		end
 	end)
 	-- 启动失败 / 协议错误：必须让用户看到，并给出下一步建议，否则像"按了没反应"

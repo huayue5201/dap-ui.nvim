@@ -1,8 +1,9 @@
 -- dap-ui/dapview/controls.lua
 -- 调试控制按钮的浮动工具条：
---   * 固定贴右侧：右外侧 -> 上方 -> 下方；都没空间才退回面板内右上角
---   * 右侧有别的窗口（侧边栏）时强制竖排，贴在面板右内沿，不越到左侧
---   * 面板宽度不够横排 -> 沿右内沿竖排
+--   * position = "right" | "left"，默认右侧
+--   * 优先贴面板外侧：外侧 -> 上方 -> 下方；都没空间才退回面板内对应边缘
+--   * 选中的一侧有别的窗口（侧边栏）时强制竖排，贴面板该侧内沿，不覆盖侧边栏
+--   * 面板宽度不够横排 -> 沿该侧内沿竖排
 -- 浮窗不占布局空间、不抢焦点（点击动作后回到原窗口）。
 -- 只做窗口/渲染/点击命中，动作回调由 dapview 注入。
 
@@ -77,20 +78,53 @@ function M.layout(editor_w, editor_h, panel_w, panel_h, count, force_vertical)
 end
 
 --- 纯函数：算浮窗相对编辑器的位置。
---- 固定右侧：右侧外侧 -> 上方 -> 下方 -> 面板内右上角。
-function M.place(editor_w, editor_h, panel_row, panel_col, panel_w, panel_h, shape, right_sidebar, winbar_h)
+--- position="right"：右外侧 -> 上方 -> 下方 -> 面板内右上角。
+--- position="left"：左外侧 -> 上方 -> 下方 -> 面板内左上角。
+function M.place(editor_w, editor_h, panel_row, panel_col, panel_w, panel_h, shape, side_sidebar, winbar_h, position)
 	local ew = editor_w or (panel_col + panel_w)
 	local eh = editor_h or (panel_row + panel_h)
 	local w, h = shape.width, shape.height
+	local top = panel_row + (winbar_h or 0)
+	local left = position == "left"
+	local col
+	if left then
+		col = panel_col
+		if side_sidebar then
+			-- 左侧有侧边栏：贴面板左内沿，不覆盖侧边栏
+			local max_top = panel_row + panel_h - h
+			if top > max_top then
+				top = max_top
+			end
+			if top < panel_row then
+				top = panel_row
+			end
+			return top, col
+		end
+		if panel_col >= w then
+			return top, panel_col - w
+		end
+		if panel_row - h - 1 >= 0 then
+			return panel_row - h - 1, col
+		end
+		if panel_row + panel_h + h + 1 <= eh then
+			return panel_row + panel_h + 1, col
+		end
+		local max_top = panel_row + panel_h - h
+		if top > max_top then
+			top = max_top
+		end
+		if top < panel_row then
+			top = panel_row
+		end
+		return top, col
+	end
 	local right_space = ew - (panel_col + panel_w)
 	local right_col = panel_col + panel_w - w
 	if right_col < 0 then
 		right_col = 0
 	end
-	-- 顶部起始行：错开 winbar（面板/邻窗的 winbar 都占各自窗口的第 1 行）
-	local top = panel_row + (winbar_h or 0)
 	-- 右侧有侧边栏：贴面板右内沿，不覆盖侧边栏
-	if right_sidebar then
+	if side_sidebar then
 		if right_col < panel_col then
 			right_col = panel_col
 		end
@@ -139,10 +173,17 @@ function M.place_vertical(
 	panel_col,
 	panel_w,
 	panel_h,
-	shape
+	shape,
+	position
 )
 	local w, h = shape.width, shape.height
 	local col = main_col + main_w - w
+	if position == "left" then
+		col = main_col
+	end
+	if col > main_col + main_w - w then
+		col = main_col + main_w - w
+	end
 	if col < main_col then
 		col = main_col
 	end
@@ -270,20 +311,26 @@ function M.update(opts)
 		winbar_h = 1
 	end
 	local content_h = math.max(1, pheight - winbar_h)
-	local right_sidebar = false
+	local position = (opts and opts.position) == "left" and "left" or "right"
+	local side_sidebar = false
 	for _, w in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
 		if w ~= panel and vim.api.nvim_win_is_valid(w) then
 			local cfg = vim.api.nvim_win_get_config(w)
 			if cfg.relative == "" then
 				local pos = vim.api.nvim_win_get_position(w)
-				if pos[2] >= pcol + pwidth then
-					right_sidebar = true
+				if position == "left" then
+					if pos[2] + vim.api.nvim_win_get_width(w) <= pcol then
+						side_sidebar = true
+						break
+					end
+				elseif pos[2] >= pcol + pwidth then
+					side_sidebar = true
 					break
 				end
 			end
 		end
 	end
-	local shape = M.layout(editor_w, editor_h, pwidth, content_h, #items, right_sidebar)
+	local shape = M.layout(editor_w, editor_h, pwidth, content_h, #items, side_sidebar)
 	if not shape then
 		close_win()
 		return
@@ -315,9 +362,9 @@ function M.update(opts)
 	end
 	local row, col
 	if main_win and mg and shape.height <= mg[4] then
-		row, col = M.place_vertical(mg[1], mg[2], mg[3], mg[4], mg[5], prow, pcol, pwidth, pheight, shape)
+		row, col = M.place_vertical(mg[1], mg[2], mg[3], mg[4], mg[5], prow, pcol, pwidth, pheight, shape, position)
 	else
-		row, col = M.place(editor_w, editor_h, prow, pcol, pwidth, pheight, shape, right_sidebar, winbar_h)
+		row, col = M.place(editor_w, editor_h, prow, pcol, pwidth, pheight, shape, side_sidebar, winbar_h, position)
 	end
 
 	local vertical = shape.orientation == "vertical"
@@ -363,6 +410,7 @@ function M.update(opts)
 
 	local sig_parts = {
 		tostring(panel),
+		tostring(position),
 		tostring(row),
 		tostring(col),
 		tostring(shape.width),

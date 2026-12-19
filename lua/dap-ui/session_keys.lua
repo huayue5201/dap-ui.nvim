@@ -54,7 +54,20 @@ function M.setup(opts)
 		force_lsp_key = nil
 	end
 	local hover_desc = "[D]ap [H]over"
-	local hover = opts.hover ~= false
+	local hover = opts.hover
+	if hover == nil then
+		local ok, ui_mod = pcall(require, "dap-ui")
+		if ok and type(ui_mod.config) == "function" then
+			local ok_cfg, ui_cfg = pcall(ui_mod.config)
+			if ok_cfg and type(ui_cfg) == "table" and type(ui_cfg.hover) == "table" then
+				hover = ui_cfg.hover.enabled ~= false
+			end
+		end
+	end
+	if hover == nil then
+		hover = true
+	end
+	hover = hover ~= false
 	-- Arrow stepping is intentionally off by default: use the F10 / <leader>d] / <leader>d[ defaults.
 	local step = opts.step == true
 	local saved_globals = {}

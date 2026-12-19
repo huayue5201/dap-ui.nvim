@@ -1,6 +1,8 @@
--- 验证 dapview 停止调试自动关闭（默认 on_terminated/on_closed，on_exited=false）
-local py = vim.fn.tempname() .. ".py"
-vim.fn.writefile({ "x = 1", "print('done', x)" }, py)
+-- 验证 dapview 自动关闭：只有用户主动停止才关闭，自然结束/失败保留面板
+local natural = vim.fn.tempname() .. ".py"
+vim.fn.writefile({ "x = 1", "print('done', x)" }, natural)
+local sleeping = vim.fn.tempname() .. ".py"
+vim.fn.writefile({ "import time", "time.sleep(30)" }, sleeping)
 
 local core = require("dap-core")
 require("dap-ext.adapters").install()
@@ -33,14 +35,23 @@ local function idle()
 	return true
 end
 
--- 1) auto_close 默认开启：脚本自然结束（terminated）后 dapview 自动关闭
+local function running_session()
+	for _, info in ipairs(core.sessions()) do
+		if info.phase == "running" then
+			return true
+		end
+	end
+	return false
+end
+
+-- 1) 自然结束：不是用户主动停止，dapview 保留
 reset_ui()
 local _, err = core.launch({
-	name = "test-autoclose",
+	name = "test-autoclose-natural",
 	type = "debugpy",
 	request = "launch",
-	program = py,
-	cwd = vim.fn.fnamemodify(py, ":h"),
+	program = natural,
+	cwd = vim.fn.fnamemodify(natural, ":h"),
 })
 assert(err == nil, "launch failed: " .. tostring(err and err.message))
 assert(
@@ -50,35 +61,57 @@ assert(
 	"dapview should auto open on launch"
 )
 assert(wait_until(idle, 15000), "session should terminate")
+vim.wait(500)
+assert(dv.is_open(), "dapview should stay open after natural exit")
+dv.close()
+
+-- 2) 用户主动停止：默认 auto_close 关闭面板
+reset_ui()
+core.launch({
+	name = "test-autoclose-user-stop",
+	type = "debugpy",
+	request = "launch",
+	program = sleeping,
+	cwd = vim.fn.fnamemodify(sleeping, ":h"),
+})
+assert(
+	wait_until(function()
+		return dv.is_open() and running_session()
+	end, 10000),
+	"dapview should open and session should be active"
+)
+local _, stop_err = core.stop("terminate")
+assert(stop_err == nil, "stop failed: " .. tostring(stop_err and stop_err.message))
 assert(
 	wait_until(function()
 		return not dv.is_open()
 	end, 5000),
-	"dapview should auto close after session ends"
+	"dapview should auto close after user stop"
 )
+assert(wait_until(idle, 5000), "session should close after user stop")
 
--- 2) 关闭 auto_close：结束时保留面板（切到 Console）
+-- 3) 关闭 auto_close：用户停止也保留面板
 reset_ui({ dapview = { auto_close = { enabled = false } } })
-local _, err2 = core.launch({
+core.launch({
 	name = "test-keep-open",
 	type = "debugpy",
 	request = "launch",
-	program = py,
-	cwd = vim.fn.fnamemodify(py, ":h"),
+	program = sleeping,
+	cwd = vim.fn.fnamemodify(sleeping, ":h"),
 })
-assert(err2 == nil, "launch failed: " .. tostring(err2 and err2.message))
 assert(
 	wait_until(function()
-		return dv.is_open()
-	end, 5000),
+		return dv.is_open() and running_session()
+	end, 10000),
 	"dapview should open"
 )
-assert(wait_until(idle, 15000), "session should terminate")
-vim.wait(500)
+core.stop("terminate")
+assert(wait_until(idle, 5000), "session should close after user stop")
+vim.wait(300)
 assert(dv.is_open(), "dapview should stay open when auto_close is disabled")
 dv.close()
 
--- 3) on_terminated=false, on_closed=false：不关
+-- 4) on_terminated=false, on_closed=false：用户停止也不关
 reset_ui({
 	dapview = { auto_close = { on_terminated = false, on_closed = false } },
 })
@@ -86,39 +119,40 @@ core.launch({
 	name = "test-no-close",
 	type = "debugpy",
 	request = "launch",
-	program = py,
-	cwd = vim.fn.fnamemodify(py, ":h"),
+	program = sleeping,
+	cwd = vim.fn.fnamemodify(sleeping, ":h"),
 })
 assert(
 	wait_until(function()
-		return dv.is_open()
-	end, 5000),
+		return dv.is_open() and running_session()
+	end, 10000),
 	"dapview should open"
 )
-assert(wait_until(idle, 15000), "session should terminate")
-vim.wait(500)
+core.stop("terminate")
+assert(wait_until(idle, 5000), "session should close after user stop")
+vim.wait(300)
 assert(dv.is_open(), "dapview should stay open when both handlers disabled")
 dv.close()
 
--- 4) 布局配置项被正确合并（自动关闭配置在 setup 后可见）
-reset_ui({ dapview = { auto_close = { enabled = false, close_aux = true } } })
--- 直接检查 cfg 行为不通过内部字段；用再次 enable 后 launch 验证不关
+-- 5) 启动失败：保留面板显示错误
+reset_ui()
 core.launch({
-	name = "test-disabled-again",
+	name = "test-launch-fail",
 	type = "debugpy",
 	request = "launch",
-	program = py,
-	cwd = vim.fn.fnamemodify(py, ":h"),
+	program = "/definitely/not/here.py",
+	cwd = vim.fn.fnamemodify(natural, ":h"),
 })
 assert(
 	wait_until(function()
-		return dv.is_open()
-	end, 5000),
-	"dapview should open"
+		return dv.is_open() and idle()
+	end, 15000),
+	"dapview should stay open after launch failure"
 )
-assert(wait_until(idle, 15000), "session should terminate")
-vim.wait(500)
-assert(dv.is_open(), "auto_close disabled persists")
+vim.wait(300)
+assert(dv.is_open(), "dapview should stay open after launch failure")
+dv.close()
 
-vim.fn.delete(py)
+vim.fn.delete(natural)
+vim.fn.delete(sleeping)
 print("integration_autoclose OK")
