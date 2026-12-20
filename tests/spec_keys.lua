@@ -29,49 +29,26 @@ local keymaps = require("dap-ui.keymaps")
 local core = require("dap-core")
 
 describe("dap-ui 键位", function()
-	it("默认键位都指向存在的动作", function()
-		local n = 0
-		for lhs, def in pairs(keymaps.defaults) do
-			assert(keymaps.actions[def.action], lhs .. " -> " .. tostring(def.action))
-			assert(type(def.desc) == "string" and def.desc ~= "", lhs .. " 缺 desc")
-			n = n + 1
-		end
-		assert(n >= 8)
+	it("不内置默认映射", function()
+		assert_eq(nil, keymaps.defaults)
+		registered = {}
+		local out = keymaps.apply({})
+		assert_eq(0, #registered)
+		assert(next(out) == nil)
 	end)
 
-	it("apply 默认映射 + 自定义映射 + prefix（<leader> 已展开）", function()
+	it("apply 只注册显式 mappings + prefix（<leader> 已展开）", function()
 		registered = {}
 		local out = keymaps.apply({ mappings = { ["<F7>"] = "restart" }, prefix = "<leader>x" })
-		local n = 0
-		for _ in pairs(out) do
-			n = n + 1
-		end
-		assert_eq(23, n)
-		local by_lhs = {}
-		for _, r in ipairs(registered) do
-			by_lhs[r.lhs] = r
-		end
-		assert(by_lhs[",dr"], "继续默认键位")
-		assert(by_lhs[",dn"], "step over 默认键位")
-		assert(by_lhs[",di"], "step into 默认键位")
-		assert(by_lhs[",do"], "step out 默认键位")
-		assert(by_lhs[",db"], "切换断点默认键位")
-		assert(by_lhs[",dt"], "启停断点默认键位")
-		assert(by_lhs[",dB"], "断点类型菜单默认键位")
-		assert(by_lhs[",dc"], "运行到光标默认键位")
-		assert(by_lhs[",dL"], "独立日志默认键位")
-		assert(by_lhs[",dm"], "UI 菜单默认键位")
-		assert(by_lhs["\\dg"], "执行指针跳到当前行（localleader）")
-		assert(by_lhs["\\dL"], "启动上次配置（localleader）")
-		assert(by_lhs["]B"], "下一个断点")
-		assert(by_lhs["[B"], "上一个断点")
-		assert(by_lhs[",x<F7>"], "prefix 里的 <leader> 要展开")
-		assert_eq("dap: restart", by_lhs[",x<F7>"].desc)
+		assert_eq(",x<F7>", next(out))
+		assert_eq(1, #registered)
+		assert_eq(",x<F7>", registered[1].lhs)
+		assert_eq("dap: restart", registered[1].desc)
 	end)
 
-	it("apply 只注册自定义（defaults=false）", function()
+	it("apply 单个自定义动作", function()
 		registered = {}
-		keymaps.apply({ defaults = false, mappings = { ["<F8>"] = "toggle_panel" } })
+		keymaps.apply({ mappings = { ["<F8>"] = "toggle_panel" } })
 		assert_eq(1, #registered)
 		assert_eq("<F8>", registered[1].lhs)
 	end)

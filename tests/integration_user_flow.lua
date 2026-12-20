@@ -46,7 +46,6 @@ core.setup({ watch_state = false })
 ui.setup({ layout = "dapview" })
 ui.enable()
 ui.keymaps({
-	defaults = false,
 	mappings = {
 		["<F9>"] = "toggle_breakpoint",
 		["<F5>"] = "continue_or_launch",

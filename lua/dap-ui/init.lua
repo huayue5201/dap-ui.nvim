@@ -524,7 +524,7 @@ function M.toggle()
 end
 
 ---@param opts { core:table?, signs:{enabled:boolean?, load_buffers:boolean?}?, stopped:{enabled:boolean?, jump:boolean?}?, panel:{width:integer?, auto_open:boolean?, focus_on_stop:boolean?, jump_to_frame:boolean?}|false, statusline:boolean?, enable:boolean? }
---- 标准键位（<F5>/<F9>/<F10>/... ），显式调用才生效。
+--- 配置键位：只注册显式传入的 mappings，不提供默认全局映射。
 ---@param opts table? { mappings = ..., prefix = string }
 function M.keymaps(opts)
 	return require("dap-ui.keymaps").apply(opts)

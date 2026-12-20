@@ -24,13 +24,13 @@
 ```lua
 -- lazy.nvim
 {
-  "you/dap-core.nvim",
+  "huayue5201/dap-core.nvim",
   lazy = false,
-  dependencies = { "you/dap-ui.nvim" },
+  dependencies = { "huayue5201/dap-ui.nvim" },
 },
 {
-  "you/dap-ui.nvim",
-  dependencies = { "you/dap-core.nvim" },
+  "huayue5201/dap-ui.nvim",
+  dependencies = { "huayue5201/dap-core.nvim" },
   config = function()
     require("dap-ui").setup({
       -- 个人配置见下方
@@ -64,7 +64,7 @@ dap.setup({})
 
 空 `dap.configurations` 时会按 filetype 选择最近使用的配置或弹出选择器；`<localleader>dL` 可重复上次启动的配置（按项目根记忆）。
 
-## 默认键位与 `:DapCoreUI`
+## 键位与 `:DapCoreUI`
 
 插件默认只在 `dapview` buffer 内挂 section 键位（Watches `[W]`、Scopes `[S]`、Exceptions `[E]`、Breakpoints `[B]`、Threads `[T]`、Disassembly `[D]`、Memory `[M]`、REPL `[R]`、Sessions `[K]`、Console `[C]`、Modules `[U]`；`]v`/`<`/`>` 切 tab；`g?` 帮助）。全局键位由用户自己映射，例如：
 
@@ -83,18 +83,21 @@ map("n", "<leader>dm", "<cmd>DapCoreUI menu<CR>", { desc = "DAP UI menu" })
 map("n", "<leader>d?", "<cmd>DapCoreUI help<CR>", { desc = "DAP help" })
 ```
 
-如果想让插件先铺一套默认全局键位（<leader>d* hot layer + <localleader>d* cold layer 等），可调用：
+插件不提供默认全局映射，按需显式传入 `mappings`（支持 action 名、函数或 `<cmd>` 字符串）：
 
 ```lua
-require("dap-ui.keymaps").apply()                       -- 两层默认映射（hot: <leader>d*，含 `<leader>dL` 打开日志；cold: <localleader>d*）
-require("dap-ui.keymaps").apply({ defaults = false, mappings = { ... } })
+require("dap-ui.keymaps").apply({
+  mappings = {
+    ["<leader>db"] = { action = "toggle_breakpoint", desc = "DAP toggle breakpoint" },
+    ["<leader>dn"] = { action = "step_over", desc = "DAP step over" },
+  },
+})
 ```
 
 条件键位（仅在指定 filetype / 条件成立时生效）：
 
 ```lua
 require("dap-ui.keymaps").apply({
-  defaults = false,
   mappings = {
     { "<leader>dE", "<cmd>DapCoreUI exceptions<CR>", desc = "DAP exception breakpoints", filetypes = { "rust", "c", "cpp" }, cond = function() return vim.bo.filetype ~= "lua" end },
   },
@@ -120,7 +123,7 @@ require("dap-ui.keymaps").apply({
 | `eval [expr]` | 在当前帧求值并输出到 console |
 | `hover` | 在光标处求值并弹出浮窗（等同 `K`；`hover.enabled = false` 时 `K` 不覆盖、保留 LSP hover） |
 | `repl [expr]` | 面板 REPL section 求值 |
-| `menu` | 用 `vim.ui.select` 选择并打开 panel section（默认映射 `<leader>dm`） |
+| `menu` | 用 `vim.ui.select` 选择并打开 panel section |
 | `log` / `log-level [level]` | 线日志 section（开启日志后出现）/ 设置日志级别（菜单用 `●` 标出当前等级；off/error/warn/info/debug，持久化到 `stdpath("state")/dap-core/log.json`） |
 | `:DapShowLog` | 在独立分屏查看当前线日志（默认关闭，需先开启日志） |
 | `memory [addr|expr]` / `disasm` | 内存 / 反汇编 section；`disasm` 触发刷新 |
@@ -159,7 +162,6 @@ require("dap-ui").setup({
 
 ```lua
 require("dap-ui.keymaps").apply({
-  defaults = false,
   mappings = {
     ["<leader>db"] = { action = "toggle_breakpoint", desc = "[D]ap toggle breakpoint" },
   },

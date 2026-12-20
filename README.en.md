@@ -64,7 +64,7 @@ dap.setup({})
 
 With no matching configuration the UI uses the last configuration remembered for the project or opens a picker; `<leader>dL` relaunches the last configuration.
 
-## Default keys and `:DapCoreUI`
+## Keys and `:DapCoreUI`
 
 The plugin only maps keys inside the dapview buffer by default (`[W]` Watches, `[S]` Scopes, `[E]` Exceptions, `[B]` Breakpoints, `[T]` Threads, `[D]` Disassembly, `[M]` Memory, `[R]` REPL, `[K]` Sessions, `[C]` Console, `[U]` Modules; `]v`/`<`/`>` switch tabs; `g?` help). Global keys are yours to map, e.g.:
 
@@ -81,18 +81,21 @@ map("n", "<leader>du", "<cmd>DapCoreUI panel<CR>", { desc = "DAP panel" })
 map("n", "<leader>d?", "<cmd>DapCoreUI help<CR>", { desc = "DAP help" })
 ```
 
-To install the built-in default global keys (<leader>d* hot layer + <localleader>d* cold layer, etc.):
+The plugin ships no default global mappings. Pass `mappings` explicitly (action names, functions, or `<cmd>` strings):
 
 ```lua
-require("dap-ui.keymaps").apply()                       -- two-layer defaults (hot: <leader>d*, cold: <localleader>d*)
-require("dap-ui.keymaps").apply({ defaults = false, mappings = { ... } })
+require("dap-ui.keymaps").apply({
+  mappings = {
+    ["<leader>db"] = { action = "toggle_breakpoint", desc = "DAP toggle breakpoint" },
+    ["<leader>dn"] = { action = "step_over", desc = "DAP step over" },
+  },
+})
 ```
 
 Conditional mappings (only active for given filetypes / predicates):
 
 ```lua
 require("dap-ui.keymaps").apply({
-  defaults = false,
   mappings = {
     { "<leader>dE", "<cmd>DapCoreUI exceptions<CR>", desc = "DAP exception breakpoints", filetypes = { "rust", "c", "cpp" }, cond = function() return vim.bo.filetype ~= "lua" end },
   },
@@ -154,7 +157,6 @@ Actions mapped through `keymaps.apply` support `.` repetition (implemented via `
 
 ```lua
 require("dap-ui.keymaps").apply({
-  defaults = false,
   mappings = {
     ["<leader>db"] = { action = "toggle_breakpoint", desc = "[D]ap toggle breakpoint" },
   },

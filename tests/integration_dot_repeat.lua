@@ -11,7 +11,6 @@ vim.bo[buf].filetype = "lua"
 vim.api.nvim_win_set_buf(0, buf)
 
 require("dap-ui.keymaps").apply({
-	defaults = false,
 	mappings = {
 		["<F9>"] = { action = "toggle_breakpoint", desc = "test toggle breakpoint" },
 		["<F10>"] = { action = "step_over", desc = "test step over" },
@@ -54,7 +53,6 @@ assert(list()[3].payload.line == 3, "third breakpoint on line 3")
 
 -- 条件映射（filetypes）也应支持 expr/重复标记
 require("dap-ui.keymaps").apply({
-	defaults = false,
 	mappings = {
 		["<F12>"] = {
 			action = "toggle_breakpoint",

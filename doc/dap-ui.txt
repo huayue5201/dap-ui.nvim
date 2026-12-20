@@ -6,7 +6,7 @@ CONTENTS                                                 *dap-ui-contents*
   1. Introduction ............................................. |dap-ui-intro|
   2. Quick start ......................................... |dap-ui-quickstart|
   3. Commands ............................................... |dap-ui-commands|
-  4. Default keymaps ....................................... |dap-ui-keymaps|
+  4. Keymaps ............................................... |dap-ui-keymaps|
   5. Configuration ........................................... |dap-ui-config|
   6. Extension points ................................. |dap-ui-extensions|
   7. Highlights ........................................... |dap-ui-highlights|
@@ -23,9 +23,9 @@ Layouts:
   single window + winbar tabs, floating
                                  control toolbar, custom sections
 
-The UI never maps `<leader>d*` globally by default. Plugin-buffer keys are
-local to its windows; global bindings are shown in README and can be added
-with `keymaps.apply`.
+The plugin installs no global mappings: all features are exposed as
+`:DapCoreUI` subcommands (and `:DapShowLog`), and users decide their own
+bindings. Plugin-buffer keys are local to its windows.
 
 ==============================================================================
 2. QUICK START                                           *dap-ui-quickstart*
@@ -89,27 +89,22 @@ restored on dap.setup() unless setup({ log = ... }) is given explicitly.
     plain stepIn.
 
 ==============================================================================
-4. DEFAULT KEYMAPS                                       *dap-ui-keymaps*
+4. KEYMAPS                                               *dap-ui-keymaps*
 
-Inside dapview windows: section keys `W S E B T D M U R K C` (Watches,
-Scopes, Exceptions, Breakpoints, Threads, Disassembly, Memory, Modules, REPL,
-Sessions, Console); `]v`/`[v` and `>`/`<` switch sections; `g?` opens help;
-in the breakpoints section `<CR>` jumps, `t` toggles enabled, `d` deletes,
-`e` edits all fields, `s` sets a condition, `m` sets a logpoint.
-`q` closes. Section actions: `<CR>` open/toggle, `a` add, `e` edit, `d`
-delete, `i` toggle, `s` set condition, `m` log message, `r` refresh, `c`
-clear, `y` copy, `w` add watch.
+The plugin provides no default global mappings. Bind `:DapCoreUI`
+subcommands and `:DapShowLog` yourself, or use
+`require("dap-ui.keymaps").apply({ mappings = { ... } })` with explicit
+mappings (plain rhs strings, action names, functions, `filetypes` and
+`cond(F)` conditions).
 
-Optional global keymaps (see README; not applied by default). Two layers:
-  hot  (<leader>d*): continue dr, stop ds, pause dp, step over dn,
-                     step into di, step out do, breakpoint db, run-to-cursor dc,
-                     panel du, show-log dL, UI menu dm, help d?
-  cold (<localleader>d*): restart dX, launch-last dL, goto-line dg,
-                     step-into-target dt, views dv*, logs dvl/dvL, watch dw,
-                     memory dm/dM, eval da
-
-`require("dap-ui.keymaps").apply({ mappings = { ... } })` supports plain
-rhs strings, action names, functions, `filetypes` and `cond(F)` conditions.
+Inside dapview windows, buffer-local UI keys default to: section keys
+`W S E B T D M U R K C G Y`; `]v`/`[v` and `>`/`<` switch sections;
+`g?` opens help; in the breakpoints section `<CR>` jumps, `t` toggles
+enabled, `d` deletes, `e` edits all fields, `s` sets a condition, `m` sets a
+logpoint. `q` closes. Section actions: `<CR>` open/toggle, `a` add, `e` edit,
+`d` delete, `i` toggle, `s` set condition, `m` log message, `r` refresh,
+`c` clear, `y` copy, `w` add watch. All of these can be overridden via
+`dapview.keymaps`.
 
 ==============================================================================
 5. CONFIGURATION                                           *dap-ui-config*
