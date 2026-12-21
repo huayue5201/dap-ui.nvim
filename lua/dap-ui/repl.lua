@@ -148,7 +148,7 @@ local function eval_expr(expr, frame_id, on_done)
 			local msg = tostring(err.message or err)
 			if err.code == "not_active" or msg:find("not running", 1, true) then
 				msg =
-					"No active debug session: press <leader>dr to start debugging, then evaluate after the program stops at a breakpoint"
+					"No active debug session: start debugging with :DapCoreUI continue, then evaluate after the program stops at a breakpoint"
 			elseif err.code == "illegal_request" then
 				msg = msg .. "(evaluation is not allowed in the current session phase)"
 			end
@@ -194,7 +194,7 @@ local function process_jobs()
 		local util = require("dap-ui.util")
 		util.schedule(function()
 			append_error(
-				"No active debug session: press <leader>dr to start debugging, then evaluate after the program stops at a breakpoint"
+				"No active debug session: start debugging with :DapCoreUI continue, then evaluate after the program stops at a breakpoint"
 			)
 			next_job()
 		end)

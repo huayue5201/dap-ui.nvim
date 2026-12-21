@@ -325,7 +325,7 @@ function M.error_message(err)
 	local code = err.code
 	local msg = tostring(err.message or code or "unknown error")
 	if code == "not_stopped" then
-		return "not paused; stop the program at a breakpoint first (F5 / <leader>dr, or a breakpoint)"
+		return "not paused; stop the program at a breakpoint first (:DapCoreUI continue, or a breakpoint)"
 	end
 	if code == "unsupported" then
 		local cap = err.detail and err.detail.capability
@@ -459,7 +459,7 @@ function M.error_hint(msg)
 		return "Hint: the adapter did not start or the port/network is wrong; check the wire log with :DapCoreUI log and verify the command and port."
 	end
 	if msg:find("protocol_closed", 1, true) or msg:find("exited", 1, true) or msg:find("request failed", 1, true) then
-		return "Hint: the adapter exited unexpectedly or rejected the request; inspect the wire log with :DapCoreUI log (<leader>dl)."
+		return "Hint: the adapter exited unexpectedly or rejected the request; inspect the wire log with :DapCoreUI log."
 	end
 	if msg:find("unresolved_input", 1, true) then
 		return "Hint: a ${input:...} value is missing; restart to get the form, or set a default in launch.json inputs."
@@ -469,7 +469,9 @@ end
 
 local function autocmds()
 	augroup = vim.api.nvim_create_augroup("DapCoreUI", { clear = true })
-	-- 打开新文件后把该文件的断点补上（默认不为断点主动 bufload）
+	-- 打开/显示文件后把该文件的断点补上（默认不为断点主动 bufload）。
+	-- BufWinEnter 不可少：会话恢复/快照等用 bufload 载入的 buffer 不会触发 BufReadPost，
+	-- 只监听 BufReadPost 会导致这些 buffer 启动后没有断点 sign，直到下一次断点事件才补上。
 	if cfg.hover.on_cursor_hold then
 		vim.api.nvim_create_autocmd("CursorHold", {
 			group = augroup,
@@ -478,7 +480,7 @@ local function autocmds()
 			end,
 		})
 	end
-	vim.api.nvim_create_autocmd({ "BufReadPost", "BufNewFile", "BufWritePost" }, {
+	vim.api.nvim_create_autocmd({ "BufReadPost", "BufNewFile", "BufWritePost", "BufWinEnter" }, {
 		group = augroup,
 		callback = function()
 			M.refresh()
