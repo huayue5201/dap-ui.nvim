@@ -123,6 +123,14 @@ function M.setup(o)
 	end
 end
 
+--- 主题切换（:colorscheme / :hi clear）会清掉自定义组，重新定义一次。
+function M.reapply()
+	define_hl(opts.highlights)
+	if vim and vim.api then
+		M._line_hl = line_hl_opts()
+	end
+end
+
 local function buf_for(path)
 	if type(path) ~= "string" or path == "" then
 		return nil

@@ -61,6 +61,16 @@ local cfg = {
 		max_len = 60,
 	},
 	hover = { enabled = true, on_cursor_hold = false },
+	viewer = {
+		enabled = true,
+		default = nil,
+		auto_unescape = true,
+		keep = false,
+		auto_close = false,
+		split = "botright 12split",
+		presets = true,
+		viewers = {},
+	},
 	terminal = { enabled = true, height = 10, auto_close = true, keep_focus = false },
 	statusline = true,
 	-- UI 美化高亮总开关：true 启用内置配色（断点状态、停住行、图标、标签、hover 类型色等）；
@@ -598,6 +608,11 @@ function M.setup(opts)
 			cfg.hover[k] = v
 		end
 	end
+	if opts.viewer then
+		for k, v in pairs(opts.viewer) do
+			cfg.viewer[k] = v
+		end
+	end
 	if opts.terminal then
 		for k, v in pairs(opts.terminal) do
 			cfg.terminal[k] = v
@@ -621,6 +636,17 @@ function M.setup(opts)
 	signs.setup(vim.tbl_extend("force", { ui_highlight = cfg.ui_highlight }, cfg.signs))
 	stopped.setup(vim.tbl_extend("force", { ui_highlight = cfg.ui_highlight }, cfg.stopped))
 	hover.configure({ ui_highlight = cfg.ui_highlight })
+	require("dap-ui.viewer").setup(cfg.viewer)
+
+	-- 主题/配色在插件之后才加载（:hi clear 会清掉自定义高亮组），切换时重贴。
+	local hl_group = vim.api.nvim_create_augroup("dap-ui-highlights", { clear = true })
+	vim.api.nvim_create_autocmd("ColorScheme", {
+		group = hl_group,
+		callback = function()
+			signs.reapply()
+			stopped.reapply()
+		end,
+	})
 
 	-- runInTerminal：装了 UI 终端后 initialize 会声明 supportsRunInTerminalRequest
 	local terminal = require("dap-ui.terminal")
@@ -662,6 +688,12 @@ function M.hover(expression, opts)
 		enabled = cfg.hover.enabled,
 		fallback = opts and opts.fallback,
 	})
+end
+
+--- 值查看器：求值表达式/选中节点并交给外部查看器（见 setup().viewer）。
+---@param opts { expression:string?, viewer:string? }?
+function M.view_value(opts)
+	return require("dap-ui.viewer").open(opts)
 end
 
 --- REPL：求值一个表达式并把结果放进面板的输出 section。

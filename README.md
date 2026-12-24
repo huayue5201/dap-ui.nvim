@@ -224,6 +224,45 @@ require("dap-ui").setup({
 
 函数断点命中时会在停住行贴一个临时的 `ƒ` 标记并在行尾显示 `ƒ <name>`（仅 stopped 期间存在，不写入断点列表、不参与持久化；同一行已有普通断点时保留普通断点符号；继续运行后自动清除）。
 
+## 值查看器
+
+把当前变量/表达式（源码可视选区、光标下的词，或 dapview 当前选中节点）求值后写入临时文件，交给外部工具查看。适合大 JSON、DataFrame 等需要专业工具的场景。
+
+```lua
+require("dap-ui").setup({
+  viewer = {
+    enabled = true,
+    default = "jq",          -- 仅在选择器里优先排序，不会绕过手动选择
+    auto_unescape = true,    -- DAP 返回带引号转义的字符串时自动还原
+    keep = false,            -- true：保留临时文件
+    auto_close = false,      -- 终端进程退出后自动关窗口（false：保留输出，q 关闭）
+    split = "botright 12split",
+    presets = true,          -- 内置 jq / jsonview / jless / visidata，可设为 false 或单独覆盖
+    viewers = {
+      jq = { label = "jq — JSON filter", kind = "json", filetype = "json", command = { "jq", "." } },
+      -- 覆盖/新增查看器：
+      visidata = { label = "visidata — 表格", kind = "json", filetype = "json", command = { "vd" } },
+      jq_only = { command = { "jq", ".", "{file}" }, filetype = "json", kind = "json" },
+      rust_json = {                  -- 用表达式模板把 Debug 值转成 JSON
+        label = "serde_json → jq",
+        filetype = "json",
+        kind = "json",
+        eval = function(expr) return "serde_json::to_string(&" .. expr .. ").unwrap()" end,
+        command = { "jq", "." },
+      },
+      external = { mode = "external" }, -- 交给 vim.ui.open（系统默认程序）
+      stdin_tool = { command = { "jq", "." }, stdin = true, filetype = "json" },
+      shell_tool = { command = "jq .", shell = true, filetype = "json" },
+    },
+  },
+})
+```
+
+- 入口：`:DapCoreUI view-value [viewer]`；键位 action 为 `view_value`（`require("dap-ui.keymaps").apply({ mappings = { ["<leader>dv"] = { action = "view_value" } } })`），也可直接调用 `require("dap-ui").view_value()`。
+- 查看器字段：`command`（argv 数组，或 `function(ctx) -> argv`；支持 `{file}` / `{expr}` / `{name}` / `{cwd}` 占位符；未出现 `{file}` 时自动追加文件路径）、`filetype`（临时文件扩展名）、`kind`（按值类型提升排序）、`mode = "terminal" | "external"`、`stdin`、`shell`、`eval`（表达式模板或函数）、`keep`、`auto_close`、`split`。
+- 只有一个查看器时直接打开；多个时用 `vim.ui.select` 选择（最近使用 / default / 类型匹配排前，未安装的会标注）；`view-value <name>` 可跳过选择器。
+- 终端查看器默认在分屏里打开，退出后窗口保留输出（`q` / `<Esc>` 关闭，`<C-q>` 可在终端模式关闭）；错误、空值、疑似截断会给出提示。
+
 ## 面板操作
 
 - `:DapCoreUI panel` / `open [section]` / `close` / `toggle`

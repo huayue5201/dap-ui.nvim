@@ -43,6 +43,7 @@ bindings. Plugin-buffer keys are local to its windows.
     },
     inline = { enabled = true },
     hover = { enabled = true },
+    viewer = { enabled = true, default = nil, presets = true, viewers = {} },
     terminal = { enabled = true },
   })
 <
@@ -74,7 +75,7 @@ All actions are subcommands of `:DapCoreUI` (with completion):
     step-back | reverse-continue | run-to-cursor
     goto-line | goto | focus-next | focus-prev
   Inspection
-    eval | hover | add-watch | refresh-watches | repl
+    eval | hover | view-value [name] | add-watch | refresh-watches | repl
     disasm | memory [addr] | modules [modules|sources]
     sessions | exceptions | goto | completions | exception-info
     capabilities | status | log-level [off|error|warn|info|debug] | log | menu
@@ -122,6 +123,7 @@ or prompt = { style = "boxes" } (legacy multi-float form).
   hover           { enabled, on_cursor_hold }
                   enabled = false also leaves K unmapped (LSP hover).
   terminal        { enabled, split, auto_close, keep_focus }
+  viewer          { enabled, default, auto_unescape, keep, auto_close, split, presets, viewers }
                   enabled = false runs runInTerminal without opening a window.
   statusline      { enabled }
   ui_highlight    true (default) | false

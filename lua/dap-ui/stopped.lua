@@ -15,8 +15,7 @@ local ns = nil
 local current -- { bufnr, path, line }
 local opts = {}
 
-function M.setup(o)
-	opts = o or {}
+local function apply_hl()
 	if opts.ui_highlight == false and opts.highlight == nil then
 		opts.highlight = false
 	end
@@ -34,6 +33,16 @@ function M.setup(o)
 		-- 未显式配置颜色时保留用户自己 :hi 的定义
 		vim.api.nvim_set_hl(0, group, { bg = "#3a3f4b", default = true })
 	end
+end
+
+function M.setup(o)
+	opts = o or {}
+	apply_hl()
+end
+
+--- 主题切换（:colorscheme / :hi clear）会清掉自定义组，重新定义一次。
+function M.reapply()
+	apply_hl()
 end
 
 local function namespace()

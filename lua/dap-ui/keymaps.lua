@@ -96,6 +96,9 @@ M.actions = {
 	evaluate = function()
 		return require("dap-ui").hover()
 	end,
+	view_value = function()
+		return require("dap-ui.viewer").open()
+	end,
 	--- 让执行指针跳到当前行（gotoTargets + goto）
 	goto_current_line = function()
 		local c = core()

@@ -595,6 +595,11 @@ function M.add_watch(expression)
 	})
 end
 
+--- 值查看器：当前选区/节点/光标词交给外部工具（viewer 可选，省略则弹选择器）。
+function M.view_value(viewer)
+	return ui().view_value({ viewer = viewer })
+end
+
 function M.memory(expr_or_address)
 	if expr_or_address and expr_or_address ~= "" then
 		if expr_or_address:match("^0[xX]%x+$") then
@@ -905,6 +910,10 @@ function M.dispatch(fargs, raw)
 	elseif sub == "stop" then
 		require("dap-ui.keymaps").actions.stop()
 		return
+	elseif sub == "view-value" then
+		local viewer = rest and rest:match("^%S+") or nil
+		M.view_value(viewer)
+		return
 	end
 
 	notify("unknown subcommand " .. sub, vim.log.levels.WARN)
@@ -919,6 +928,7 @@ local COMPLETIONS = {
 	"close",
 	"panel",
 	"hover",
+	"view-value",
 	"help",
 	"eval",
 	"capabilities",
@@ -972,6 +982,10 @@ end
 
 --- Subcommand completion for `:DapCoreUI`.
 function M.completions(arglead, cmdline)
+	local is_view = cmdline:match("^%S*%s+view%-value%s") ~= nil or cmdline:match("^%S*%s+view%-value$") ~= nil
+	if is_view then
+		return require("dap-ui.viewer").completions(arglead)
+	end
 	local is_bp = cmdline:match("^%S*%s+breakpoint%s") ~= nil or cmdline:match("^%S*%s+breakpoint$") ~= nil
 	if is_bp then
 		local opts = {

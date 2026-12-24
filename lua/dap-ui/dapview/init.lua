@@ -3460,6 +3460,32 @@ function M.windows()
 end
 
 --- 切换到指定 section（命令/脚本用）。
+--- 当前选中行对应的可求值表达式（var 的 evaluateName / watch 的表达式）。
+function M.selected_expression()
+	local v = active_view()
+	if not (v and v.open and v.win and vim.api.nvim_win_is_valid(v.win)) then
+		return nil
+	end
+	local line = vim.api.nvim_win_get_cursor(v.win)[1]
+	local row = v.rows and v.rows[line]
+	if not row then
+		return nil
+	end
+	if row.kind == "var" and row.variable then
+		local var = row.variable
+		local expr = var.evaluateName or var.evaluate_name or var.name
+		if type(expr) == "string" and expr ~= "" then
+			return expr
+		end
+	elseif row.kind == "watch" then
+		local expr = row.expression or (row.watch and row.watch.expression)
+		if type(expr) == "string" and expr ~= "" then
+			return expr
+		end
+	end
+	return nil
+end
+
 function M.show(name)
 	M.switch_section(name)
 end

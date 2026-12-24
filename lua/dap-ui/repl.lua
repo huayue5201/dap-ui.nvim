@@ -384,6 +384,7 @@ function M.open(opts)
 		vim.api.nvim_set_current_win(win)
 	end
 	state.buf, state.win = buf, win
+	pcall(require("dap-ui.repl_highlights").attach, buf)
 	ensure_prompt()
 	local function map(lhs, fn, mode)
 		vim.keymap.set(mode or "i", lhs, fn, { buffer = buf, silent = true, nowait = true })
