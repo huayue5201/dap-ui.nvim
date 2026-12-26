@@ -67,6 +67,16 @@ function M.register_section(def)
 	return item
 end
 
+--- 扩展点：注销 section（feature 卸载时使用）。
+function M.unregister_section(name)
+	local removed = sections.unregister(name)
+	local dv = dapview()
+	if type(dv.unregister_section) == "function" then
+		dv.unregister_section(name)
+	end
+	return removed
+end
+
 --- 兼容旧代码：读取/设置模块视图模式（转发到 model）。
 function M.module_mode(mode)
 	local model = M.model()

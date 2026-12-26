@@ -13,9 +13,38 @@ local state = {
 	pending = false,
 	registered = false,
 	address = nil,
+	ctx = nil,
 }
 
 local opts = { count = 24 }
+
+local function feature_ctx()
+	return state.ctx
+end
+
+local function core_mod()
+	local c = state.ctx
+	if c and type(c.core) == "function" then
+		return c.core()
+	end
+	return require("dap-core")
+end
+
+local function panel_mod()
+	local c = state.ctx
+	if c and c.panel then
+		return c.panel
+	end
+	return require("dap-ui.panel")
+end
+
+local function dapview_mod()
+	local c = state.ctx
+	if c and type(c.dapview) == "function" then
+		return c.dapview()
+	end
+	return require("dap-ui.dapview")
+end
 
 local function norm_addr(a)
 	if type(a) == "number" then
@@ -49,7 +78,7 @@ end
 --- 拉一次反汇编。opts: { address?, count?, frame_id?, session_id?, on_done? }
 function M.refresh(o)
 	o = o or {}
-	local core = require("dap-core")
+	local core = core_mod()
 	local snap = core.snapshot()
 	if not snap.stopped then
 		state.error = "Not stopped (run to a breakpoint before disassembling)"
@@ -208,13 +237,24 @@ function M.notify_changed()
 		vim.schedule(M.notify_changed)
 		return
 	end
-	local ok, panel = pcall(require, "dap-ui.panel")
-	if ok and panel and panel.redraw then
-		pcall(panel.redraw)
+	local c = state.ctx
+	if c and c.panel and c.panel.redraw then
+		pcall(c.panel.redraw)
 	end
-	local ok2, dv = pcall(require, "dap-ui.dapview")
-	if ok2 and dv and dv.refresh then
-		pcall(dv.refresh)
+	if c and type(c.dapview) == "function" then
+		local ok2, dv = pcall(c.dapview)
+		if ok2 and dv and dv.refresh then
+			pcall(dv.refresh)
+		end
+	else
+		local ok, panel = pcall(require, "dap-ui.panel")
+		if ok and panel and panel.redraw then
+			pcall(panel.redraw)
+		end
+		local ok2, dv = pcall(require, "dap-ui.dapview")
+		if ok2 and dv and dv.refresh then
+			pcall(dv.refresh)
+		end
 	end
 end
 
@@ -222,18 +262,28 @@ function M.register()
 	if state.registered then
 		return true
 	end
-	local ok, ui = pcall(require, "dap-ui")
-	if not ok then
-		return false
-	end
-	ui.register_section({
+	local def = {
 		name = "disasm",
 		title = "Disassembly",
 		group = "right",
 		rows = rows,
 		on_select = on_select,
 		keys = keys(),
-	})
+	}
+	local c = state.ctx
+	local registered
+	if c and type(c.register_section) == "function" then
+		registered = c.register_section(def)
+	else
+		local ok, ui = pcall(require, "dap-ui")
+		if not ok then
+			return false
+		end
+		registered = ui.register_section(def)
+	end
+	if not registered then
+		return false
+	end
 	state.registered = true
 	return true
 end
@@ -244,13 +294,22 @@ function M.clear()
 	M.notify_changed()
 end
 
-function M.setup(o)
+function M.setup(o, ctx)
 	o = o or {}
 	opts.count = o.count or opts.count
+	if ctx then
+		state.ctx = ctx
+	end
 	if o.register ~= false then
 		M.register()
 	end
 	return M
+end
+
+function M.teardown()
+	state.registered = false
+	state.ctx = nil
+	return true
 end
 
 function M.lines()

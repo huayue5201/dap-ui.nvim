@@ -199,6 +199,9 @@ require("dap-ui").setup({
   inline = { enabled = true, scope = "all", position = "inline", max = 50, count = 100, max_len = 60 },
   hover = { enabled = true, on_cursor_hold = false }, -- 同时控制调试会话中 K 是否覆盖为 DAP hover
   terminal = { enabled = true, height = 10, auto_close = true, keep_focus = false }, -- false：不弹终端窗口，后台接管 runInTerminal
+  -- 可选功能框架：features[name] = false 关闭对应功能（不加载模块、不注册命令/动作/事件/section）
+  features = { viewer = false }, -- 可选：viewer / disasm / memory / terminal
+  views = { disasm = true, memory = true }, -- false 关闭对应视图（也可整表 views = false）
   statusline = true,
   ui_highlight = true, -- false：关闭内置装饰性高亮（保留功能与显式 highlights 配置）
   dapview = {
@@ -235,8 +238,14 @@ require("dap-ui").setup({
     default = "jq",          -- 仅在选择器里优先排序，不会绕过手动选择
     auto_unescape = true,    -- DAP 返回带引号转义的字符串时自动还原
     keep = false,            -- true：保留临时文件
-    auto_close = false,      -- 终端进程退出后自动关窗口（false：保留输出，q 关闭）
-    split = "botright 12split",
+    auto_close = false,      -- 内置终端进程退出后自动关窗口（false：保留输出，q 关闭）
+    mode = "builtin",        -- 默认打开方式：builtin（Neovim 内置终端）| external（有 command：外部终端；无 command：vim.ui.open）
+    external_terminal = nil, -- 外部终端：nil 自动探测（macOS Terminal.app / 常见 Linux 终端）；或前缀命令表/字符串/函数
+    layout = "split",        -- 内置终端布局：split | vsplit | tab | float
+    position = "botright",   -- split/vsplit 的位置前缀（botright/botleft/topleft/aboveleft...）
+    size = 12,               -- split 高度 / vsplit 宽度（行/列）
+    width = nil, height = nil, border = "rounded", -- float 尺寸与边框
+    -- split = "botright 12split", -- 高级覆盖：直接写 split 命令（设置后忽略 layout/position/size）
     presets = true,          -- 内置 jq / jsonview / jless / visidata，可设为 false 或单独覆盖
     viewers = {
       jq = { label = "jq — JSON filter", kind = "json", filetype = "json", command = { "jq", "." } },
@@ -250,7 +259,10 @@ require("dap-ui").setup({
         eval = function(expr) return "serde_json::to_string(&" .. expr .. ").unwrap()" end,
         command = { "jq", "." },
       },
-      external = { mode = "external" }, -- 交给 vim.ui.open（系统默认程序）
+      external_app = { mode = "external" }, -- 无 command：交给 vim.ui.open（系统默认程序）
+      external_term = { mode = "external", command = { "jsonview" } }, -- 有 command：在系统外部终端里运行
+      -- external_terminal = { command = { "ghostty", "-e" } }, -- 指定外部终端前缀命令
+      json_tab = { command = { "jsonview" }, mode = "builtin", layout = "tab", filetype = "json" },
       stdin_tool = { command = { "jq", "." }, stdin = true, filetype = "json" },
       shell_tool = { command = "jq .", shell = true, filetype = "json" },
     },
@@ -259,7 +271,7 @@ require("dap-ui").setup({
 ```
 
 - 入口：`:DapCoreUI view-value [viewer]`；键位 action 为 `view_value`（`require("dap-ui.keymaps").apply({ mappings = { ["<leader>dv"] = { action = "view_value" } } })`），也可直接调用 `require("dap-ui").view_value()`。
-- 查看器字段：`command`（argv 数组，或 `function(ctx) -> argv`；支持 `{file}` / `{expr}` / `{name}` / `{cwd}` 占位符；未出现 `{file}` 时自动追加文件路径）、`filetype`（临时文件扩展名）、`kind`（按值类型提升排序）、`mode = "terminal" | "external"`、`stdin`、`shell`、`eval`（表达式模板或函数）、`keep`、`auto_close`、`split`。
+- 查看器字段：`command`（argv 数组，或 `function(ctx) -> argv`；支持 `{file}` / `{expr}` / `{name}` / `{cwd}` 占位符；未出现 `{file}` 时自动追加文件路径）、`filetype`（临时文件扩展名）、`kind`（按值类型提升排序）、`mode = "builtin" | "external"`（`terminal` 作为 `builtin` 的旧别名）、`layout`（`split`/`vsplit`/`tab`/`float`）、`position`/`size`/`width`/`height`/`border`、`split`（原始命令覆盖）、`stdin`、`shell`、`eval`（表达式模板或函数）、`keep`、`auto_close`、`split`。
 - 只有一个查看器时直接打开；多个时用 `vim.ui.select` 选择（最近使用 / default / 类型匹配排前，未安装的会标注）；`view-value <name>` 可跳过选择器。
 - 终端查看器默认在分屏里打开，退出后窗口保留输出（`q` / `<Esc>` 关闭，`<C-q>` 可在终端模式关闭）；错误、空值、疑似截断会给出提示。
 
@@ -278,6 +290,45 @@ require("dap-ui").setup({
 - Form：`dap-ui.prompt_lines` 行下单浮窗多字段行表单（Tab 切字段、Up/Down 历史、`<C-s>`/`<CR>` 提交、`<Esc>` 取消、LSP 补全，光标移离锚点行自动关闭）；`dap-ui.breakpoint_menu` 行下断点类型菜单；旧的 `dap-ui.prompt._open` 多浮窗表单保留给非断点表单
 
 ## 扩展点
+
+### 开关内置可选功能
+
+内置可选功能由 `dap-ui/feature.lua` 统一管理：`viewer`、`disasm`、`memory`、`terminal`。可用 `features.<name> = false`（或旧配置 `views.disasm = false`、`views.memory = false`、`viewer.enabled = false`、`terminal.enabled = false`）关闭；关闭后不加载对应模块，也移除其命令、动作、事件和 section。
+
+```lua
+require("dap-ui").setup({
+  features = {
+    viewer = false,   -- 不注册 :DapCoreUI view-value 和 view_value 动作
+    disasm = false,   -- 不注册 disasm section 和 :DapCoreUI disasm
+    memory = false,   -- 不注册 memory section 和 :DapCoreUI memory
+    terminal = false, -- 不接管 runInTerminal 窗口
+  },
+})
+```
+
+### 注册第三方 feature
+
+使用与内置功能相同的契约，把功能挂到框架上；`requires` 按依赖拓扑激活，`setup(ctx, mod)` 负责注册，返回的 teardown 函数或 `{ teardown = fn }` 会在关闭/重新 setup 时调用。
+
+```lua
+require("dap-ui").register_feature({
+  name = "myfeature",
+  requires = { "memory" },              -- 可选：依赖其它 feature
+  config = function(cfg) return cfg.myfeature or {} end,
+  setup = function(ctx)
+    ctx.register_command("mycmd", function(rest) end, {
+      complete = function(arglead) return {} end,
+      desc = "my subcommand",
+    })
+    ctx.register_action("my_action", function() end)   -- 可被 keymaps 引用
+    ctx.register_section({ name = "myview", title = "My View", rows = function() return {} end })
+    ctx.on_event("stopped", function() end) -- 卸载时自动退订
+    return { teardown = function() end }
+  end,
+})
+```
+
+`ctx` 提供 `feature`、`feature_config`、`register_command`、`register_action`、`register_section`、`on_event`、`notify`、`schedule`、`core`、`panel`、`dapview()`、`frame()`、`util`。`dap-ui` 不直接 require 其他 feature；卸载时框架自动清理该 feature 通过 `ctx` 注册的命令/动作/事件/section。`require("dap-ui").features()` 可查看所有 feature 的启用/激活状态。
 
 ### 注册自定义 section
 
@@ -308,7 +359,7 @@ ui.streams.append("rtt:0", "received bytes...\n") -- 批量合并，不打断输
 ui.close_stream("rtt:0")
 ```
 
-内置 Disassembly/Memory 也走 section 注册表；`views/disasm.lua`、`views/memory.lua` 可单独 `setup{register=false}` 关闭默认注册。
+内置 Disassembly/Memory 也走 section 注册表，并作为可选 feature 由框架加载；可通过 `features.disasm = false` / `features.memory = false`（或 `views = false`）整体关闭，或单独调用 `views/disasm.lua`、`views/memory.lua` 的 `setup{register=false}` 只关闭默认 section 注册。
 
 ## 示例
 

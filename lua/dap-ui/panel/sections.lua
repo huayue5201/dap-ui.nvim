@@ -40,6 +40,19 @@ function M.register(def)
 	return item
 end
 
+function M.unregister(name)
+	if not by_name[name] then
+		return false
+	end
+	by_name[name] = nil
+	for i = #list, 1, -1 do
+		if list[i] == name then
+			table.remove(list, i)
+		end
+	end
+	return true
+end
+
 function M.get(name)
 	return by_name[name]
 end

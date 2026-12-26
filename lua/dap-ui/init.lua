@@ -67,7 +67,12 @@ local cfg = {
 		auto_unescape = true,
 		keep = false,
 		auto_close = false,
-		split = "botright 12split",
+		split = nil,
+		mode = "builtin",
+		layout = "split",
+		position = "botright",
+		size = 12,
+		external_terminal = nil,
 		presets = true,
 		viewers = {},
 	},
@@ -78,6 +83,10 @@ local cfg = {
 	ui_highlight = true,
 	-- 排布只有 dapview（单窗口 + winbar 标签页）；保留字段仅用于兼容旧配置读取
 	layout = "dapview",
+	-- 可选功能开关：features = { viewer = false, disasm = false, ... }
+	-- 默认全部启用；设为 false 时该功能不安装命令/动作/事件/section。
+	features = {},
+	views = nil, -- { disasm?, memory?, count?, bytes? } 或 false
 	-- 表单样式：inline（默认，行下单浮窗多字段行）| boxes（旧版每字段一个输入框）
 	prompt = { style = "inline" },
 	-- dapview 布局配置
@@ -86,6 +95,7 @@ local cfg = {
 
 local panel = nil
 local enabled = false
+local feature_ctx_ref = nil
 local handles = {}
 local augroup = nil
 local pending = false
@@ -143,6 +153,33 @@ end
 ---@param def { name:string, title:string?, group:"left"|"right"|"bottom"?, rows:fun(st:table, snap:table):table[], on_select:fun(row:table, ctx:table)?, keys:table? }
 function M.register_section(def)
 	return require("dap-ui.panel").register_section(def)
+end
+
+--- 扩展点：注册一个可选功能（第三方插件用，契约见 dap-ui/feature.lua）。
+---@param def { name:string, module?:string, requires?:string[], config?:fun(cfg:table):table, enabled?:fun(cfg:table):boolean, setup?:fun(ctx:table, mod:any), teardown?:fun(ctx:table, mod:any) }
+function M.register_feature(def)
+	local feature = require("dap-ui.feature")
+	local registered = feature.register(def)
+	if feature_ctx_ref then
+		feature.activate_pending(feature_ctx_ref)
+	end
+	return registered
+end
+
+--- feature 信息列表（调试/自省用）：{ name, active, enabled }。
+function M.features()
+	local feature = require("dap-ui.feature")
+	local out = {}
+	for _, name in ipairs(feature.list()) do
+		local def = feature.get(name)
+		out[#out + 1] = {
+			name = name,
+			active = feature.is_active(name),
+			enabled = feature.is_enabled(def, cfg),
+			requires = def.requires or {},
+		}
+	end
+	return out
 end
 
 --- 命名只读流窗口（RTT / 日志 / 反汇编输出都往这里灌）。
@@ -570,6 +607,14 @@ function M.setup(opts)
 	if opts.core then
 		cfg.core = opts.core
 	end
+	if type(opts.features) == "table" then
+		for k, v in pairs(opts.features) do
+			cfg.features[k] = v
+		end
+	end
+	if opts.views ~= nil then
+		cfg.views = opts.views
+	end
 	if opts.signs then
 		for k, v in pairs(opts.signs) do
 			cfg.signs[k] = v
@@ -636,7 +681,6 @@ function M.setup(opts)
 	signs.setup(vim.tbl_extend("force", { ui_highlight = cfg.ui_highlight }, cfg.signs))
 	stopped.setup(vim.tbl_extend("force", { ui_highlight = cfg.ui_highlight }, cfg.stopped))
 	hover.configure({ ui_highlight = cfg.ui_highlight })
-	require("dap-ui.viewer").setup(cfg.viewer)
 
 	-- 主题/配色在插件之后才加载（:hi clear 会清掉自定义高亮组），切换时重贴。
 	local hl_group = vim.api.nvim_create_augroup("dap-ui-highlights", { clear = true })
@@ -648,15 +692,6 @@ function M.setup(opts)
 		end,
 	})
 
-	-- runInTerminal：装了 UI 终端后 initialize 会声明 supportsRunInTerminalRequest
-	local terminal = require("dap-ui.terminal")
-	terminal.setup({
-		enabled = cfg.terminal.enabled,
-		split = "botright " .. tostring(cfg.terminal.height or 10) .. "split",
-		auto_close = cfg.terminal.auto_close,
-		keep_focus = cfg.terminal.keep_focus,
-	})
-
 	if opts.panel ~= false then
 		local dopts = type(opts.dapview) == "table" and opts.dapview or {}
 		dopts.layout = cfg.layout
@@ -664,16 +699,55 @@ function M.setup(opts)
 		panel = require("dap-ui.dapview").setup(dopts, cfg.core or core)
 	end
 
-	-- 反汇编 / 内存 section（默认注册，可用 views = false 关掉）
-	if opts.views ~= false then
-		local vo = type(opts.views) == "table" and opts.views or {}
-		if vo.disasm ~= false then
-			require("dap-ui.views.disasm").setup({ register = true, count = vo.count })
-		end
-		if vo.memory ~= false then
-			require("dap-ui.views.memory").setup({ register = true, count = vo.bytes })
-		end
+	-- 可选功能统一由 feature 框架加载：viewer / disasm / memory / terminal 等。
+	-- 功能只通过该 ctx 访问框架能力，彼此不直接 require；setup_all 会先卸载上一轮激活的功能。
+	local feature = require("dap-ui.feature")
+	local builtin = require("dap-ui.builtin_features")
+	for _, def in ipairs(builtin.defs) do
+		feature.register(def)
 	end
+	feature_ctx_ref = {
+		config = cfg,
+		core = ui_core,
+		hover = hover,
+		util = util,
+		panel = require("dap-ui.panel"),
+		frame = function()
+			return require("dap-ui.frame")
+		end,
+		dapview = function()
+			return require("dap-ui.dapview")
+		end,
+		notify = function(msg, level)
+			vim.notify(msg, level or vim.log.levels.INFO)
+		end,
+		schedule = schedule,
+		register_command = function(name, fn, opts)
+			local commands = require("dap-ui.commands")
+			commands.register(name, fn, opts)
+			return name
+		end,
+		unregister_command = function(name)
+			require("dap-ui.commands").unregister(name)
+		end,
+		register_action = function(name, fn)
+			require("dap-ui.keymaps").register_action(name, fn)
+			return name
+		end,
+		unregister_action = function(name)
+			require("dap-ui.keymaps").unregister_action(name)
+		end,
+		on_event = function(event, fn)
+			return ui_core().on(event, fn)
+		end,
+		register_section = function(def)
+			return require("dap-ui.panel").register_section(def)
+		end,
+		unregister_section = function(name)
+			return require("dap-ui.panel").unregister_section(name)
+		end,
+	}
+	feature.setup_all(feature_ctx_ref)
 	if opts.enable ~= false then
 		M.enable()
 	end

@@ -3,6 +3,30 @@
 -- public dap-core intents/queries; nothing here touches dap-core internals.
 local M = {}
 
+-- 可选的子命令扩展注册表（由 feature.setup(ctx) 通过 ctx.register_command 注册）。
+-- 内置命令仍走 dispatch 分支；这里允许第三方/可选功能注册 `:DapCoreUI <name> ...`。
+M.registered = {}
+
+--- 注册一个 `:DapCoreUI` 子命令。
+---@param name string
+---@param fn fun(rest:string?, args:string[])
+---@param opts { complete?: fun(arglead:string, rest:string?):string[], desc?:string }?
+function M.register(name, fn, opts)
+	if type(name) ~= "string" or name == "" then
+		error("dap-ui: command name must be a non-empty string", 2)
+	end
+	if type(fn) ~= "function" then
+		error("dap-ui: command " .. name .. " handler must be a function", 2)
+	end
+	opts = opts or {}
+	M.registered[name] = { fn = fn, complete = opts.complete, desc = opts.desc }
+	return M.registered[name]
+end
+
+function M.unregister(name)
+	M.registered[name] = nil
+end
+
 local function core()
 	return require("dap-core")
 end
@@ -600,6 +624,25 @@ function M.view_value(viewer)
 	return ui().view_value({ viewer = viewer })
 end
 
+function M.disasm(expr)
+	if expr and expr ~= "" then
+		ui().disassemble()
+	else
+		ui().views.disasm.refresh()
+	end
+	local panel = require("dap-ui.panel")
+	if not panel.is_open() then
+		panel.open()
+	end
+	local model = panel.model()
+	if model then
+		model:set_section("disasm")
+		if model._changed then
+			model:_changed()
+		end
+	end
+end
+
 function M.memory(expr_or_address)
 	if expr_or_address and expr_or_address ~= "" then
 		if expr_or_address:match("^0[xX]%x+$") then
@@ -672,6 +715,14 @@ function M.dispatch(fargs, raw)
 	local a = vim.split(raw, "%s+", { trimempty = true })
 	local sub = a[1] or "toggle"
 	local rest = raw:match("^%S+%s+(.+)$")
+	local custom = M.registered[sub]
+	if custom then
+		local ok, err = pcall(custom.fn, rest, a)
+		if not ok then
+			notify("command " .. sub .. " failed: " .. tostring(err), vim.log.levels.ERROR)
+		end
+		return
+	end
 	local u = ui()
 
 	-- top-level commands that map directly onto dap-ui public API
@@ -716,27 +767,6 @@ function M.dispatch(fargs, raw)
 		end,
 		["step-target"] = function()
 			u.step_into_target()
-		end,
-		disasm = function()
-			if rest then
-				u.disassemble()
-			else
-				u.views.disasm.refresh()
-			end
-			local panel = require("dap-ui.panel")
-			if not panel.is_open() then
-				panel.open()
-			end
-			local model = panel.model()
-			if model then
-				model:set_section("disasm")
-				if model._changed then
-					model:_changed()
-				end
-			end
-		end,
-		memory = function()
-			M.memory(rest)
 		end,
 		discover = function()
 			local report, err = u.load_launch_json()
@@ -910,10 +940,6 @@ function M.dispatch(fargs, raw)
 	elseif sub == "stop" then
 		require("dap-ui.keymaps").actions.stop()
 		return
-	elseif sub == "view-value" then
-		local viewer = rest and rest:match("^%S+") or nil
-		M.view_value(viewer)
-		return
 	end
 
 	notify("unknown subcommand " .. sub, vim.log.levels.WARN)
@@ -928,7 +954,6 @@ local COMPLETIONS = {
 	"close",
 	"panel",
 	"hover",
-	"view-value",
 	"help",
 	"eval",
 	"capabilities",
@@ -955,8 +980,6 @@ local COMPLETIONS = {
 	"log-level",
 	"menu",
 	"watch",
-	"memory",
-	"disasm",
 	"stream",
 	"sessions",
 	"modules",
@@ -974,17 +997,36 @@ local COMPLETIONS = {
 
 function M.subcommands()
 	local out = {}
-	for i, v in ipairs(COMPLETIONS) do
-		out[i] = v
+	local seen = {}
+	for _, v in ipairs(COMPLETIONS) do
+		if not seen[v] then
+			seen[v] = true
+			out[#out + 1] = v
+		end
+	end
+	local extra = {}
+	for name in pairs(M.registered) do
+		if not seen[name] then
+			extra[#extra + 1] = name
+		end
+	end
+	table.sort(extra)
+	for _, name in ipairs(extra) do
+		out[#out + 1] = name
 	end
 	return out
 end
 
 --- Subcommand completion for `:DapCoreUI`.
 function M.completions(arglead, cmdline)
-	local is_view = cmdline:match("^%S*%s+view%-value%s") ~= nil or cmdline:match("^%S*%s+view%-value$") ~= nil
-	if is_view then
-		return require("dap-ui.viewer").completions(arglead)
+	-- 已注册子命令的参数补全
+	local sub, rest_before = cmdline:match("^%S*%s+(%S+)%s+(.*)$")
+	if sub and M.registered[sub] and type(M.registered[sub].complete) == "function" then
+		local arg = rest_before:match("(%S*)$") or arglead
+		local ok, out = pcall(M.registered[sub].complete, arg, rest_before, arglead)
+		if ok and type(out) == "table" then
+			return out
+		end
 	end
 	local is_bp = cmdline:match("^%S*%s+breakpoint%s") ~= nil or cmdline:match("^%S*%s+breakpoint$") ~= nil
 	if is_bp then
@@ -1013,7 +1055,7 @@ function M.completions(arglead, cmdline)
 		return out
 	end
 	local out = {}
-	for _, o in ipairs(COMPLETIONS) do
+	for _, o in ipairs(M.subcommands()) do
 		if o:sub(1, #arglead) == arglead then
 			out[#out + 1] = o
 		end

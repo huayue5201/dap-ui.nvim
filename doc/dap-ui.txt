@@ -45,6 +45,8 @@ bindings. Plugin-buffer keys are local to its windows.
     hover = { enabled = true },
     viewer = { enabled = true, default = nil, presets = true, viewers = {} },
     terminal = { enabled = true },
+    features = {}, -- { viewer = false, disasm = false, memory = false, terminal = false }
+    views = nil,   -- { disasm = bool, memory = bool } 或 false
   })
 <
 `:DapCoreUI` and `:DapShowLog` are registered automatically by
@@ -123,8 +125,11 @@ or prompt = { style = "boxes" } (legacy multi-float form).
   hover           { enabled, on_cursor_hold }
                   enabled = false also leaves K unmapped (LSP hover).
   terminal        { enabled, split, auto_close, keep_focus }
-  viewer          { enabled, default, auto_unescape, keep, auto_close, split, presets, viewers }
+  viewer          { enabled, default, auto_unescape, keep, auto_close, mode, layout, position, size, width, height, border, split, external_terminal, presets, viewers }
                   enabled = false runs runInTerminal without opening a window.
+  features        { [name] = false }  -- 可选功能开关：viewer/disasm/memory/terminal；
+                  false 时不加载模块、不注册其命令/动作/事件/section
+  views           { disasm, memory } | false  -- false 关闭对应视图及其命令/section
   statusline      { enabled }
   ui_highlight    true (default) | false
                     false skips built-in decorative highlights (breakpoint
@@ -165,10 +170,11 @@ Dot-repeat: `keymaps.apply` wraps these actions for `.` (via `operatorfunc` +
 mappings can set `repeatable = true/false`.
 
 Methods: `setup`, `enable`, `disable`, `toggle`, `refresh`, `status`,
-`hover`, `repl`, `prompt`, `apply`, `register_section`, `open_stream`,
-`streams`, `help`, `load_launch_json`, `edit_breakpoint`, `exceptions`,
-`launch`, `launch_last`, `add_watch`, `show_watch`, `show_modules`,
-`step_into_target`, `disassemble_refresh`, `memory_refresh`.
+`hover`, `repl`, `prompt`, `apply`, `register_section`, `register_feature`,
+`features`, `open_stream`, `streams`, `help`, `load_launch_json`,
+`edit_breakpoint`, `exceptions`, `launch`, `launch_last`, `add_watch`,
+`show_watch`, `show_modules`, `step_into_target`, `disassemble_refresh`,
+`memory_refresh`.
 
 ==============================================================================
 6. EXTENSION POINTS                                   *dap-ui-extensions*
@@ -185,6 +191,21 @@ read-only window (RTT, peripheral logs...). Appends are batched.
 `require("dap-ui").hover()` evaluates the expression under the cursor and
 supports tree expansion, navigate into the float with `K`, close with
 `q`/`<Esc>`.
+
+`require("dap-ui").register_feature(def)` registers an optional feature using
+the same contract as built-ins (`lua/dap-ui/feature.lua`):
+`{ name, module?, requires?, config?(cfg), enabled?(cfg), setup(ctx, mod),
+teardown(ctx, mod) }`. `requires` is resolved in dependency order; `setup`
+receives a scoped `ctx` with `feature`, `feature_config`, `register_command`,
+`register_action`, `register_section`, `on_event`, `notify`, `schedule`,
+`core`, `panel`, `dapview()`, `frame()`, `util`. Commands/actions/events/
+sections registered through `ctx` are cleaned up automatically on teardown;
+a function or `{ teardown = fn }` returned by `setup` is also called.
+`features = { viewer = false, disasm = false, memory = false,
+terminal = false }` disables built-ins without loading their modules or
+registering their commands/actions/events/sections; `views.disasm = false` /
+`views.memory = false` remain supported. `require("dap-ui").features()` lists
+`{ name, active, enabled, requires }` for debugging.
 
 See `UI-DESIGN.en.md` / `UI-DESIGN.md` for the design contract and
 `examples/embedded` for a third-party embedded example.

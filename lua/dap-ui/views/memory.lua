@@ -16,9 +16,34 @@ local state = {
 	loading = false,
 	registered = false,
 	cursor = nil,
+	ctx = nil,
 }
 
 local opts = { count = 64, bytes_per_row = 16 }
+
+local function core_mod()
+	local c = state.ctx
+	if c and type(c.core) == "function" then
+		return c.core()
+	end
+	return require("dap-core")
+end
+
+local function panel_mod()
+	local c = state.ctx
+	if c and c.panel then
+		return c.panel
+	end
+	return require("dap-ui.panel")
+end
+
+local function dapview_mod()
+	local c = state.ctx
+	if c and type(c.dapview) == "function" then
+		return c.dapview()
+	end
+	return require("dap-ui.dapview")
+end
 
 local function schedule(fn)
 	if vim.in_fast_event() then
@@ -77,10 +102,10 @@ end
 --- 读内存并更新 state。opts: { address?, expression?, count?, session_id?, on_done? }
 function M.refresh(o)
 	o = o or {}
-	local core = require("dap-core")
+	local core = core_mod()
 	if o.expression and o.expression ~= "" and o.address == nil then
 		local expr = o.expression
-		local panel = require("dap-ui.panel")
+		local panel = panel_mod()
 		local model = panel.model and panel.model()
 		state.loading = true
 		state.error = nil
@@ -174,7 +199,7 @@ end
 ---@param opts { session_id?:string, on_done?:function }?
 function M.write(address, data, o)
 	o = o or {}
-	local core = require("dap-core")
+	local core = core_mod()
 	local addr = parse_address(address)
 	if not addr then
 		return nil, { code = "invalid_address", message = "invalid address: " .. tostring(address) }
@@ -339,13 +364,24 @@ function M.notify_changed()
 		vim.schedule(M.notify_changed)
 		return
 	end
-	local ok, panel = pcall(require, "dap-ui.panel")
-	if ok and panel and panel.redraw then
-		pcall(panel.redraw)
+	local c = state.ctx
+	if c and c.panel and c.panel.redraw then
+		pcall(c.panel.redraw)
 	end
-	local ok2, dv = pcall(require, "dap-ui.dapview")
-	if ok2 and dv and dv.refresh then
-		pcall(dv.refresh)
+	if c and type(c.dapview) == "function" then
+		local ok2, dv = pcall(c.dapview)
+		if ok2 and dv and dv.refresh then
+			pcall(dv.refresh)
+		end
+	else
+		local ok, panel = pcall(require, "dap-ui.panel")
+		if ok and panel and panel.redraw then
+			pcall(panel.redraw)
+		end
+		local ok2, dv = pcall(require, "dap-ui.dapview")
+		if ok2 and dv and dv.refresh then
+			pcall(dv.refresh)
+		end
 	end
 end
 
@@ -353,29 +389,48 @@ function M.register()
 	if state.registered then
 		return true
 	end
-	local ok, ui = pcall(require, "dap-ui")
-	if not ok then
-		return false
-	end
-	ui.register_section({
+	local def = {
 		name = "memory",
 		title = "Memory",
 		group = "right",
 		rows = rows,
 		on_select = on_select,
 		keys = keys(),
-	})
+	}
+	local c = state.ctx
+	local registered
+	if c and type(c.register_section) == "function" then
+		registered = c.register_section(def)
+	else
+		local ok, ui = pcall(require, "dap-ui")
+		if not ok then
+			return false
+		end
+		registered = ui.register_section(def)
+	end
+	if not registered then
+		return false
+	end
 	state.registered = true
 	return true
 end
 
-function M.setup(o)
+function M.setup(o, ctx)
 	o = o or {}
 	opts.count = o.count or opts.count
+	if ctx then
+		state.ctx = ctx
+	end
 	if o.register ~= false then
 		M.register()
 	end
 	return M
+end
+
+function M.teardown()
+	state.registered = false
+	state.ctx = nil
+	return true
 end
 
 function M.hex()
@@ -383,6 +438,8 @@ function M.hex()
 end
 
 function M._reset()
+	state.ctx = nil
+	state.registered = false
 	state.address, state.bytes, state.hex, state.error = nil, {}, "", nil
 end
 

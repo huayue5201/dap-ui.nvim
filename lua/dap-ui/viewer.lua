@@ -58,14 +58,23 @@ local DEFAULTS = {
 	default = nil, -- 仅用于选择器排序/标记，不会绕过手动选择
 	auto_unescape = true, -- DAP 返回带引号的字符串字面量时自动反转义
 	keep = false, -- true 时保留临时文件
-	auto_close = false, -- 终端进程退出后自动关窗口（false：保留输出，q 关闭）
-	split = "botright 12split",
+	auto_close = false, -- 内置终端进程退出后自动关窗口（false：保留输出，q 关闭）
+	mode = "builtin", -- 默认打开方式：builtin（Neovim 内置终端）| external（vim.ui.open）
+	layout = "split", -- 内置终端布局：split | vsplit | tab | float
+	position = "botright", -- split/vsplit 的位置前缀（botright/botleft/topleft/aboveleft 等）
+	size = 12, -- split 高度 / vsplit 宽度（行/列）；nil 用默认尺寸
+	width = nil, -- float 宽度（列）；nil = 80% 列数
+	height = nil, -- float 高度（行）；nil = 80% 行数
+	border = "rounded", -- float 边框
+	split = nil, -- 高级覆盖：直接写 :split 命令字符串（设置后忽略 layout/position/size）
+	external_terminal = nil, -- 外部终端：nil 自动探测；或前缀命令表/字符串/函数(argv,ctx)->spawn argv
 	presets = true,
 	viewers = {},
 }
 
 local state = {
 	cfg = deepcopy(DEFAULTS),
+	ctx = nil,
 	defs = {},
 	last_used = nil,
 	temps = {}, -- 延迟到 VimLeave 清理的临时文件（external 模式）
@@ -146,7 +155,7 @@ local function rebuild()
 	state.defs = M.resolve_defs(state.cfg.presets, state.cfg.viewers)
 end
 
-function M.setup(opts)
+function M.setup(opts, ctx)
 	opts = opts or {}
 	local next_cfg = deepcopy(DEFAULTS)
 	for k, v in pairs(opts) do
@@ -158,8 +167,59 @@ function M.setup(opts)
 		next_cfg.viewers = deepcopy(opts.viewers)
 	end
 	state.cfg = next_cfg
+	state.ctx = ctx
 	rebuild()
 	return M
+end
+
+--- feature 卸载：清掉上下文引用（保留用户配置，便于重新启用时复用）。
+function M.teardown()
+	state.ctx = nil
+	return true
+end
+
+local function feature_ctx()
+	return state.ctx
+end
+
+local function core_mod()
+	local c = state.ctx
+	if c and type(c.core) == "function" then
+		return c.core()
+	end
+	return require("dap-core")
+end
+
+local function frame_mod()
+	local c = state.ctx
+	if c and type(c.frame) == "function" then
+		return c.frame()
+	end
+	return require("dap-ui.frame")
+end
+
+local function hover_mod()
+	local c = state.ctx
+	if c and c.hover then
+		return c.hover
+	end
+	return require("dap-ui.hover")
+end
+
+local function dapview_mod()
+	local c = state.ctx
+	if c and type(c.dapview) == "function" then
+		return c.dapview()
+	end
+	return require("dap-ui.dapview")
+end
+
+local function util_mod()
+	local c = state.ctx
+	if c and c.util then
+		return c.util
+	end
+	return require("dap-ui.util")
 end
 
 function M.config()
@@ -400,13 +460,86 @@ local function write_temp(value, def)
 	return path
 end
 
-local function launch_terminal(name, def, argv, path)
-	local split = def.split or state.cfg.split or "botright 12split"
-	vim.cmd(split)
+--- 纯函数：解析内置终端的打开方式与命令。
+---@return { layout:string, command:string? }
+function M.open_spec(def, cfg)
+	cfg = cfg or state.cfg
+	def = def or {}
+	local raw = def.split or cfg.split
+	if type(raw) == "string" and raw ~= "" then
+		return { layout = "command", command = raw }
+	end
+	local layout = def.layout or cfg.layout or "split"
+	if layout == "terminal" or layout == "builtin" then
+		layout = "split"
+	end
+	if layout == "tab" then
+		return { layout = "tab" }
+	end
+	if layout == "float" then
+		return { layout = "float" }
+	end
+	if layout ~= "vsplit" then
+		layout = "split"
+	end
+	local pos = def.position or cfg.position or "botright"
+	local size = def.size
+	if size == nil then
+		size = cfg.size
+	end
+	local verb = layout == "vsplit" and "vsplit" or "split"
+	local cmd = pos
+	if type(size) == "number" and size > 0 then
+		cmd = cmd .. " " .. tostring(size) .. verb
+	else
+		cmd = cmd .. " " .. verb
+	end
+	return { layout = layout, command = cmd }
+end
+
+local function create_window(name, def, spec)
+	local center = nil
+	if spec.layout == "float" then
+		local cols, rows = vim.o.columns, vim.o.lines
+		local width = def.width or state.cfg.width or math.max(20, math.floor(cols * 0.8))
+		local height = def.height or state.cfg.height or math.max(6, math.floor(rows * 0.8))
+		width = math.min(width, math.max(1, cols - 4))
+		height = math.min(height, math.max(1, rows - 4))
+		local row = math.max(0, math.floor((rows - height) / 2) - 1)
+		local col = math.max(0, math.floor((cols - width) / 2))
+		local buf = vim.api.nvim_create_buf(false, true)
+		local win = vim.api.nvim_open_win(buf, true, {
+			relative = "editor",
+			width = width,
+			height = height,
+			row = row,
+			col = col,
+			border = def.border or state.cfg.border or "rounded",
+			title = def.label or name,
+			title_pos = "center",
+		})
+		return win, buf
+	end
+	if spec.layout == "tab" then
+		vim.cmd("tabnew")
+	else
+		vim.cmd(spec.command)
+	end
 	local win = vim.api.nvim_get_current_win()
 	local scratch = vim.api.nvim_create_buf(false, true)
 	vim.b[scratch].dap_viewer = true
 	vim.api.nvim_win_set_buf(win, scratch)
+	return win, scratch
+end
+
+local function launch_builtin(name, def, argv, path)
+	local spec = M.open_spec(def, state.cfg)
+	local win, scratch = create_window(name, def, spec)
+	if not (win and vim.api.nvim_win_is_valid(win)) then
+		remove_temp(path)
+		notify("failed to open viewer window for '" .. tostring(name) .. "'", vim.log.levels.WARN)
+		return false
+	end
 
 	local keep = def.keep == true or state.cfg.keep == true
 	local closed = false
@@ -446,9 +579,11 @@ local function launch_terminal(name, def, argv, path)
 	local bufnr = vim.api.nvim_win_get_buf(win)
 	vim.bo[bufnr].filetype = "dap-viewer"
 	vim.bo[bufnr].bufhidden = "wipe"
-	vim.wo[win].number = false
-	vim.wo[win].signcolumn = "no"
-	vim.wo[win].winfixheight = true
+	if spec.layout ~= "float" then
+		vim.wo[win].number = false
+		vim.wo[win].signcolumn = "no"
+		vim.wo[win].winfixheight = true
+	end
 	pcall(vim.api.nvim_buf_set_name, bufnr, "dap://viewer/" .. tostring(job))
 
 	local function close_all()
@@ -466,15 +601,132 @@ local function launch_terminal(name, def, argv, path)
 		once = true,
 		callback = cleanup,
 	})
-	if def.keep_focus and vim.api.nvim_win_is_valid(0) then
-		-- 默认聚焦到查看器窗口；keep_focus = true 时不抢焦点
+	return true
+end
+
+local function shell_join(argv)
+	local out = {}
+	for i, a in ipairs(argv) do
+		out[i] = shq(a)
+	end
+	return table.concat(out, " ")
+end
+
+local function applescript_escape(s)
+	return (s:gsub("\\", "\\\\"):gsub('"', '\\"'))
+end
+
+local function prefix_spawn(prefix, argv)
+	local list = {}
+	if type(prefix) == "string" then
+		for p in prefix:gmatch("%S+") do
+			list[#list + 1] = p
+		end
+	elseif type(prefix) == "table" then
+		for i, a in ipairs(prefix) do
+			list[i] = tostring(a)
+		end
+	end
+	if #list == 0 then
+		return nil
+	end
+	for _, a in ipairs(argv) do
+		list[#list + 1] = a
+	end
+	return list
+end
+
+--- 纯函数（可注入 os_name）：计算在外部终端里启动 argv 所需的进程命令。
+---@param argv string[]
+---@param override table|string|nil
+---@param os_name string? "mac" | "linux"
+---@return string[]?
+function M.external_launch_argv(argv, override, os_name)
+	if override ~= nil then
+		local cmd = type(override) == "table" and (override.command or override) or override
+		return prefix_spawn(cmd, argv)
+	end
+	local is_mac
+	if os_name then
+		is_mac = os_name == "mac"
+	elseif vim and vim.fn and vim.fn.has then
+		is_mac = vim.fn.has("mac") == 1 or vim.fn.has("macunix") == 1
+	else
+		is_mac = false
+	end
+	if is_mac then
+		local script = 'tell application "Terminal" to do script "' .. applescript_escape(shell_join(argv)) .. '"'
+		return { "osascript", "-e", script }
+	end
+	local candidates = {
+		{ bin = "x-terminal-emulator", args = { "-e" } },
+		{ bin = "gnome-terminal", args = { "--" } },
+		{ bin = "konsole", args = { "-e" } },
+		{ bin = "xfce4-terminal", args = { "-x" } },
+		{ bin = "ghostty", args = { "-e" } },
+		{ bin = "kitty", args = {} },
+		{ bin = "alacritty", args = { "-e" } },
+		{ bin = "wezterm", args = { "start", "--" } },
+	}
+	for _, c in ipairs(candidates) do
+		if vim and vim.fn and vim.fn.executable(c.bin) == 1 then
+			local out = { c.bin }
+			for _, a in ipairs(c.args) do
+				out[#out + 1] = a
+			end
+			for _, a in ipairs(argv) do
+				out[#out + 1] = a
+			end
+			return out
+		end
+	end
+	return nil
+end
+
+local function launch_external_terminal(name, def, argv, path)
+	local override = def.external_terminal
+	if override == nil then
+		override = state.cfg.external_terminal
+	end
+	local spawn
+	if type(override) == "function" then
+		local ok, res = pcall(override, argv, { file = path, name = name })
+		if not ok then
+			notify("external_terminal function failed: " .. tostring(res), vim.log.levels.WARN)
+			remove_temp(path)
+			return false
+		end
+		if res == true then
+			return true
+		end
+		spawn = res
+	else
+		spawn = M.external_launch_argv(argv, override)
+	end
+	if type(spawn) ~= "table" or #spawn == 0 then
+		remove_temp(path)
+		notify(
+			"no external terminal found; set viewer.external_terminal (command prefix table/string or function)",
+			vim.log.levels.WARN
+		)
+		return false
+	end
+	local job = vim.fn.jobstart(spawn, { detach = true })
+	if job <= 0 then
+		remove_temp(path)
+		notify("failed to launch external terminal: " .. table.concat(spawn, " "), vim.log.levels.WARN)
+		return false
+	end
+	if not (def.keep == true or state.cfg.keep == true) then
+		ensure_vimleave()
+		state.temps[#state.temps + 1] = path
 	end
 	return true
 end
 
 local function launch_external(def, path)
 	if not (vim.ui and vim.ui.open) then
-		notify("vim.ui.open is not available; configure a mode='terminal' viewer instead", vim.log.levels.WARN)
+		notify("vim.ui.open is not available; configure a mode='builtin' viewer instead", vim.log.levels.WARN)
 		remove_temp(path)
 		return false
 	end
@@ -494,20 +746,29 @@ local function launch_external(def, path)
 end
 
 local function launch(name, def, ctx, path)
-	if def.mode == "external" then
+	local mode = def.mode or state.cfg.mode or "builtin"
+	local argv = M.build_argv(def, ctx)
+	if mode == "external" then
+		if def.command then
+			if not argv or #argv == 0 then
+				notify("viewer '" .. tostring(name) .. "' has no command", vim.log.levels.WARN)
+				remove_temp(path)
+				return false
+			end
+			return launch_external_terminal(name, def, argv, path)
+		end
 		return launch_external(def, path)
 	end
-	local argv = M.build_argv(def, ctx)
 	if not argv or #argv == 0 then
 		notify("viewer '" .. tostring(name) .. "' has no command", vim.log.levels.WARN)
 		remove_temp(path)
 		return false
 	end
-	return launch_terminal(name, def, argv, path)
+	return launch_builtin(name, def, argv, path)
 end
 
 local function resolve_frame(core, cb)
-	local selected = require("dap-ui.frame").get()
+	local selected = frame_mod().get()
 	if selected then
 		cb(selected)
 		return
@@ -563,6 +824,12 @@ local function eval_expr(core, expr, frame_id, cb)
 end
 
 local function pick_viewer(explicit, kind, cb)
+	if vim.in_fast_event() then
+		vim.schedule(function()
+			pick_viewer(explicit, kind, cb)
+		end)
+		return
+	end
 	local names
 	if explicit and explicit ~= "" then
 		if not state.defs[explicit] then
@@ -610,7 +877,7 @@ end
 
 local function source_expression()
 	if vim.bo.filetype == "dap-view" then
-		local dv = require("dap-ui.dapview")
+		local dv = dapview_mod()
 		if dv and dv.selected_expression then
 			local expr = dv.selected_expression()
 			if expr and expr ~= "" then
@@ -618,7 +885,7 @@ local function source_expression()
 			end
 		end
 	end
-	local hover = require("dap-ui.hover")
+	local hover = hover_mod()
 	local expr = hover.expression_from()
 	return expr
 end
@@ -648,7 +915,7 @@ function M.open(opts)
 		notify("no expression selected or under cursor", vim.log.levels.INFO)
 		return false
 	end
-	local core = require("dap-core")
+	local core = core_mod()
 	local ok, snap = pcall(core.snapshot)
 	if not ok or not snap or not snap.stopped then
 		notify("not paused, cannot evaluate (stop at a breakpoint first)", vim.log.levels.INFO)
@@ -660,7 +927,7 @@ function M.open(opts)
 			eval_expr(core, expr, fid, function(err, body, value)
 				if err then
 					local msg = type(err) == "table" and (err.message or err.code) or err
-					local hint = require("dap-ui.util").eval_hint(tostring(msg))
+					local hint = util_mod().eval_hint(tostring(msg))
 					notify(tostring(msg) .. (hint and ("\n" .. hint) or ""), vim.log.levels.WARN)
 					return
 				end
@@ -674,6 +941,12 @@ function M.open(opts)
 						return
 					end
 					local function finish(final_value, final_body)
+						if vim.in_fast_event() then
+							vim.schedule(function()
+								finish(final_value, final_body)
+							end)
+							return
+						end
 						if type(final_value) ~= "string" then
 							notify("no value to display", vim.log.levels.INFO)
 							return

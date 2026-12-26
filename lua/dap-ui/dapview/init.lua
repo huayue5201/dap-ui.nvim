@@ -3780,6 +3780,23 @@ function M.register_section(def)
 	return item
 end
 
+function M.unregister_section(name)
+	if type(name) ~= "string" then
+		return false
+	end
+	local reg = sections_registry()
+	if reg and type(reg.unregister) == "function" then
+		reg.unregister(name)
+	end
+	local sections = cfg.winbar.sections or {}
+	for i = #sections, 1, -1 do
+		if sections[i] == name then
+			table.remove(sections, i)
+		end
+	end
+	return true
+end
+
 function M.module_mode(mode)
 	if not state.model then
 		return nil

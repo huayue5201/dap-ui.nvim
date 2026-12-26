@@ -19,6 +19,27 @@ end
 
 local jump_breakpoint
 
+--- 可选功能注册的动作（通过 ctx.register_action）；解析映射时与内置动作同等对待。
+M.registered_actions = {}
+
+function M.register_action(name, fn)
+	if type(name) ~= "string" or name == "" then
+		error("dap-ui: action name must be a non-empty string", 2)
+	end
+	if type(fn) ~= "function" then
+		error("dap-ui: action " .. name .. " must be a function", 2)
+	end
+	M.registered_actions[name] = fn
+end
+
+function M.unregister_action(name)
+	M.registered_actions[name] = nil
+end
+
+local function get_action(name)
+	return M.actions[name] or M.registered_actions[name]
+end
+
 --- 动作表：name -> fun()。测试可以单独调，不必模拟按键。
 M.actions = {
 	continue_or_launch = function()
@@ -95,9 +116,6 @@ M.actions = {
 	end,
 	evaluate = function()
 		return require("dap-ui").hover()
-	end,
-	view_value = function()
-		return require("dap-ui.viewer").open()
 	end,
 	--- 让执行指针跳到当前行（gotoTargets + goto）
 	goto_current_line = function()
@@ -487,7 +505,7 @@ local function resolve_mapping(lhs, def)
 		return { fn = def, desc = "dap", modes = "n" }
 	end
 	if type(def) == "string" then
-		local fn = M.actions[def]
+		local fn = get_action(def)
 		assert(fn, "unknown dap-ui keymap action: " .. tostring(def))
 		return {
 			fn = fn,
@@ -502,7 +520,7 @@ local function resolve_mapping(lhs, def)
 	)
 	local fn = def.fn or def.run or def.callback
 	if not fn and def.action then
-		fn = M.actions[def.action]
+		fn = get_action(def.action)
 	end
 	assert(fn, "unknown dap-ui keymap action: " .. tostring(def.action or lhs))
 	local is_repeat = (def.repeatable ~= nil and def.repeatable)
