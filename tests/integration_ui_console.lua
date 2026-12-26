@@ -20,6 +20,7 @@ vim.fn.writefile({
 }, script)
 
 core.setup({})
+ui.commands()
 ui.setup({ dapview = { auto_open = true }, stopped = { jump = false } })
 local panel = ui.panel()
 
@@ -100,6 +101,44 @@ check(
 	"缓冲区里能看到回显",
 	table.concat(lines, "|")
 )
+
+-- 新交互 REPL：命令打开 Debug Console，预填但不自动提交；回显/model 输出同步；winbar 显示帧
+vim.cmd("DapCoreUI repl b + 1")
+local repl = require("dap-ui.repl")
+ok = vim.wait(3000, function()
+	local rb = repl.bufnr()
+	if not (rb and vim.api.nvim_buf_is_valid(rb)) then
+		return false
+	end
+	local rl = vim.api.nvim_buf_get_lines(rb, 0, -1, false)
+	return rl[#rl] == "dap> b + 1"
+end, 30)
+check(ok, "repl 命令打开并预填表达式", tostring(repl.bufnr()))
+local rbuf = repl.bufnr()
+local rtext = rbuf and table.concat(vim.api.nvim_buf_get_lines(rbuf, 0, -1, false), "\n") or ""
+check(rtext:find("stdout 行", 1, true) ~= nil, "新 REPL 回显已有 console 历史", rtext)
+check(rtext:find("dap> a + b", 1, true) ~= nil or rtext:find("a + b", 1, true) ~= nil, "新 REPL 回显历史求值", rtext)
+local rwin = repl.winid()
+local wb = rwin and vim.wo[rwin].winbar or ""
+check(wb:find(script:match("[^/]+$"), 1, true) ~= nil and wb:find(":2", 1, true) ~= nil, "REPL winbar 显示当前帧位置", wb)
+require("dap-ui.dapview").dump("sync", "repl live line")
+ok = vim.wait(3000, function()
+	return table.concat(vim.api.nvim_buf_get_lines(rbuf, 0, -1, false), "\n"):find("repl live line", 1, true) ~= nil
+end, 30)
+check(ok, "运行中输出同步到已打开的 REPL")
+check(repl.submit("b + 1"), "提交预填表达式")
+ok = vim.wait(5000, function()
+	local rl = vim.api.nvim_buf_get_lines(rbuf, 0, -1, false)
+	for i = 1, #rl - 1 do
+		if rl[i] == "dap> b + 1" and rl[i + 1] == "1" then
+			return true
+		end
+	end
+	return false
+end, 30)
+check(ok, "REPL 求值结果显示在输入行上方", table.concat(vim.api.nvim_buf_get_lines(rbuf, 0, -1, false), "|"))
+local rlines = vim.api.nvim_buf_get_lines(rbuf, 0, -1, false)
+check(rlines[#rlines] == "dap> ", "求值后保留底部输入行", tostring(rlines[#rlines]))
 
 core.apply({ type = "session.stop", reason = "terminate" })
 vim.wait(5000, function()

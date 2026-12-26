@@ -433,19 +433,121 @@ function M.capabilities()
 	print(#lines == 0 and "No active session capabilities yet" or table.concat(lines, "\n"))
 end
 
-function M.eval_expression()
-	local expr
-	if vim.fn.mode() == "v" or vim.fn.mode() == "V" then
-		expr = table.concat(vim.fn.getregion(vim.fn.getpos("."), vim.fn.getpos("v")), "\n")
-	else
-		expr = vim.fn.expand("<cexpr>")
+local function eval_seed()
+	local mode = vim.fn.mode()
+	if mode == "v" or mode == "V" or mode == "\22" then
+		local ok, lines = pcall(vim.fn.getregion, vim.fn.getpos("."), vim.fn.getpos("v"))
+		if ok and type(lines) == "table" then
+			return vim.trim(table.concat(lines, "\n"))
+		end
 	end
-	if expr and expr ~= "" then
-		ui().repl(expr)
-	else
-		notify("no expression under cursor (select text or move onto an identifier)")
-	end
+	local word = vim.fn.expand("<cexpr>")
+	return type(word) == "string" and vim.trim(word) or ""
 end
+
+local function eval_now(expr, frame_id, frame_label)
+	expr = vim.trim(expr or "")
+	if expr == "" then
+		return false
+	end
+	return ui().hover(expr, {
+		enabled = true,
+		context = "repl",
+		frame_id = frame_id,
+		frame_label = frame_label,
+	})
+end
+
+local function label_for(frame_options, id)
+	for _, opt in ipairs(frame_options or {}) do
+		if opt.value == id then
+			return opt.label
+		end
+	end
+	return nil
+end
+
+local function frame_options(cb)
+	local ok, snap = pcall(snapshot)
+	if not ok or not snap or not snap.stopped or not snap.stopped.thread_id then
+		cb({})
+		return
+	end
+	core().query("stack_trace", { thread_id = snap.stopped.thread_id, levels = 50 }, function(err, frames)
+		if err or type(frames) ~= "table" then
+			cb({})
+			return
+		end
+		local out = {}
+		for i, f in ipairs(frames) do
+			local src = f.source and (f.source.path or f.source.name) or ""
+			local base = src ~= "" and vim.fn.fnamemodify(src, ":t") or ""
+			local loc = base ~= "" and (base .. ":" .. tostring(f.line or 0)) or ""
+			local name = type(f.name) == "string" and f.name or ""
+			local label = name
+			if loc ~= "" then
+				label = label ~= "" and (label .. "  " .. loc) or loc
+			end
+			if label == "" then
+				label = "frame " .. tostring(i)
+			end
+			out[#out + 1] = { value = f.id, label = label }
+		end
+		cb(out)
+	end)
+end
+
+--- 求值：有显式表达式时直接求值；无参数时弹出浮动输入框（支持多行、帧选择，
+--- 历史持久化到 state 目录），预填可视选区/光标下表达式，提交后复用 hover 浮窗显示结果。
+function M.eval_expression(expr)
+	if type(expr) == "string" then
+		expr = vim.trim(expr)
+		if expr == "" then
+			expr = nil
+		end
+	end
+	if expr then
+		return eval_now(expr)
+	end
+	local seed = eval_seed()
+	frame_options(function(options)
+		local fields, values = {}, { eval = seed }
+		if #options > 0 then
+			local selected
+			pcall(function()
+				selected = require("dap-ui.frame").get()
+			end)
+			local default_id
+			for _, opt in ipairs(options) do
+				if opt.value == selected then
+					default_id = opt.value
+					break
+				end
+			end
+			default_id = default_id or options[1].value
+			fields[#fields + 1] = {
+				key = "frame",
+				label = "Frame",
+				kind = "select",
+				options = options,
+				default = default_id,
+			}
+			values.frame = default_id
+		end
+		fields[#fields + 1] = { key = "eval", label = "Expression", kind = "multiline", default = seed }
+		prompt({
+			title = "Evaluate expression",
+			fields = fields,
+			values = values,
+			on_submit = function(v)
+				local fid = v and v.frame or nil
+				eval_now(v and v.eval or "", fid, label_for(options, fid))
+			end,
+		})
+	end)
+	return true
+end
+
 
 function M.goto_line(line)
 	if not line then
@@ -706,6 +808,19 @@ function M.sessions()
 	open_section("sessions")
 end
 
+--- 打开交互式 REPL（Debug Console）；带表达式时预填到底部输入行，不自动提交。
+function M.open_repl(expr)
+	open_section("repl")
+	local text = type(expr) == "string" and vim.trim(expr) or ""
+	if text ~= "" then
+		local repl = require("dap-ui.repl")
+		if repl.bufnr and repl.bufnr() then
+			repl.set_input(text)
+			repl.focus()
+		end
+	end
+end
+
 function M.menu()
 	require("dap-ui.menu").open()
 end
@@ -811,7 +926,7 @@ function M.dispatch(fargs, raw)
 			u.show_modules(rest)
 		end,
 		repl = function()
-			require("dap-ui.panel").prompt_repl()
+			M.open_repl(rest)
 		end,
 		log = function()
 			open_section("log")
@@ -836,7 +951,7 @@ function M.dispatch(fargs, raw)
 			end
 		end,
 		eval = function()
-			M.eval_expression()
+			M.eval_expression(rest)
 		end,
 		hover = function()
 			u.hover()

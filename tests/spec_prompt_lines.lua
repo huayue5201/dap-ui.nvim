@@ -45,3 +45,46 @@ describe("dap-ui.prompt_lines build", function()
 		assert_eq(false, v.enabled)
 	end)
 end)
+
+describe("dap-ui.prompt_lines multiline and select", function()
+	local F = {
+		{
+			key = "frame",
+			label = "Frame",
+			kind = "select",
+			options = {
+				{ value = 1, label = "main  main.py:3" },
+				{ value = 2, label = "run  util.py:9" },
+			},
+		},
+		{ key = "eval", label = "Expression", kind = "multiline" },
+	}
+
+	it("select renders chosen option and multiline spans multiple rows", function()
+		local rows, buf_lines = lines.build(F, { frame = 2, eval = "a +\nb" })
+		assert_eq(3, #rows)
+		assert_eq("Frame: run  util.py:9", buf_lines[1])
+		assert_eq("Expression: a +", buf_lines[2])
+		assert_eq("b", buf_lines[3])
+		assert_eq("select", rows[1].kind)
+		assert_eq(2, rows[1].value)
+		assert_eq("multiline", rows[2].kind)
+		assert_eq(1, rows[2].multiline_index)
+		assert_eq(2, rows[3].multiline_index)
+		assert_eq(0, rows[3].prefix_len)
+	end)
+
+	it("collect joins multiline rows and maps select value", function()
+		local rows, buf_lines = lines.build(F, { frame = 1, eval = "x +\ny" })
+		local v = lines.collect(F, rows, buf_lines)
+		assert_eq(1, v.frame)
+		assert_eq("x +\ny", v.eval)
+	end)
+
+	it("empty multiline is a single empty row", function()
+		local rows, buf_lines = lines.build(F, { frame = 1, eval = "" })
+		assert_eq(2, #rows)
+		assert_eq("Expression: ", buf_lines[2])
+		assert_eq("", lines.collect(F, rows, buf_lines).eval)
+	end)
+end)

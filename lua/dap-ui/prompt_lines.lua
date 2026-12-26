@@ -19,7 +19,19 @@ local function buf_valid(buf)
 end
 
 local function is_text_kind(kind)
-	return kind == "text" or kind == "option" or kind == "list" or kind == nil
+	return kind == "text" or kind == "multiline" or kind == "option" or kind == "list" or kind == nil
+end
+
+local function split_lines(text)
+	local out = {}
+	for line in (tostring(text or "") .. "\n"):gmatch("(.-)\n") do
+		out[#out + 1] = line
+	end
+	return out
+end
+
+local function option_label(opt)
+	return tostring(opt.label or opt.value or "")
 end
 
 local function define_hl()
@@ -113,6 +125,43 @@ function M.build(fields, values)
 				prefix_len = #prefix,
 				value = on,
 			}
+		elseif kind == "select" then
+			local prefix = label .. ": "
+			local chosen
+			for _, opt in ipairs(f.options or {}) do
+				if opt.value == v then
+					chosen = opt
+					break
+				end
+			end
+			chosen = chosen or (f.options or {})[1]
+			lines[#lines + 1] = prefix .. (chosen and option_label(chosen) or "")
+			rows[#rows + 1] = {
+				line = #lines,
+				field = fi,
+				key = f.key,
+				kind = "select",
+				prefix = prefix,
+				prefix_len = #prefix,
+				option = chosen,
+				value = chosen and chosen.value or nil,
+			}
+		elseif kind == "multiline" then
+			local prefix = label .. ": "
+			local parts = split_lines(v or "")
+			for i, part in ipairs(parts) do
+				local pre = i == 1 and prefix or ""
+				lines[#lines + 1] = pre .. part
+				rows[#rows + 1] = {
+					line = #lines,
+					field = fi,
+					key = f.key,
+					kind = "multiline",
+					prefix = pre,
+					prefix_len = #pre,
+					multiline_index = i,
+				}
+			end
 		else
 			local prefix = label .. ": "
 			lines[#lines + 1] = prefix .. tostring(v or "")
@@ -147,6 +196,8 @@ local function collect(s, lines)
 			out[f.key] = {}
 		elseif kind == "bool" then
 			out[f.key] = false
+		elseif kind == "select" then
+			out[f.key] = nil
 		else
 			out[f.key] = ""
 		end
@@ -154,6 +205,7 @@ local function collect(s, lines)
 	if not lines then
 		lines = s.buf and buf_valid(s.buf) and vim.api.nvim_buf_get_lines(s.buf, 0, -1, false) or {}
 	end
+	local seen = {}
 	for _, row in ipairs(s.rows) do
 		local f = s.fields[row.field]
 		local line = lines[row.line] or ""
@@ -163,11 +215,157 @@ local function collect(s, lines)
 			end
 		elseif row.kind == "bool" then
 			out[f.key] = line:match("%[on%]") ~= nil or line:match("%[true%]") ~= nil
+		elseif row.kind == "select" then
+			local val = line:sub(row.prefix_len + 1)
+			local chosen = row.option
+			if not chosen then
+				for _, opt in ipairs(f.options or {}) do
+					if option_label(opt) == val then
+						chosen = opt
+						break
+					end
+				end
+			end
+			out[f.key] = chosen and chosen.value or val
+		elseif row.kind == "multiline" then
+			local text = row.prefix_len > 0 and line:sub(row.prefix_len + 1) or line
+			if not seen[f.key] then
+				seen[f.key] = true
+				out[f.key] = text
+			else
+				out[f.key] = out[f.key] .. "\n" .. text
+			end
 		else
 			out[f.key] = line:sub(row.prefix_len + 1)
 		end
 	end
 	return out
+end
+
+local function field_prefix(f)
+	local label = tostring(f.label or f.key):gsub("[:%s]+$", "")
+	return label .. ": "
+end
+
+--- Buffer 行变化后重建 row 元数据（支持 multiline 增删行）。
+local function rebuild_rows(s)
+	if not s or not buf_valid(s.buf) then
+		return
+	end
+	local lines = vim.api.nvim_buf_get_lines(s.buf, 0, -1, false)
+	local rows = {}
+	local li = 1
+	for fi, f in ipairs(s.fields) do
+		local kind = f.kind or "text"
+		local prefix = field_prefix(f)
+		if kind == "multi" then
+			local opts = f.options or {}
+			local count = math.max(1, #opts)
+			for k = 1, count do
+				local opt = opts[k]
+				local line = lines[li] or ""
+				local checked = line:match("%[x%]") ~= nil or line:match("%[X%]") ~= nil
+				rows[#rows + 1] = {
+					line = li,
+					field = fi,
+					key = f.key,
+					kind = "multi",
+					prefix = "",
+					prefix_len = 0,
+					option = opt,
+					value = checked,
+				}
+				li = li + 1
+			end
+		elseif kind == "bool" then
+			local line = lines[li] or ""
+			rows[#rows + 1] = {
+				line = li,
+				field = fi,
+				key = f.key,
+				kind = "bool",
+				prefix = prefix,
+				prefix_len = #prefix,
+				value = line:match("%[on%]") ~= nil or line:match("%[true%]") ~= nil,
+			}
+			li = li + 1
+		elseif kind == "select" then
+			local line = lines[li] or ""
+			local text = line:sub(#prefix + 1)
+			local chosen
+			for _, opt in ipairs(f.options or {}) do
+				if option_label(opt) == text then
+					chosen = opt
+					break
+				end
+			end
+			rows[#rows + 1] = {
+				line = li,
+				field = fi,
+				key = f.key,
+				kind = "select",
+				prefix = prefix,
+				prefix_len = #prefix,
+				option = chosen,
+				value = chosen and chosen.value or text,
+			}
+			li = li + 1
+		elseif kind == "multiline" then
+			local stop = #lines + 1
+			if fi < #s.fields then
+				local nextprefix = field_prefix(s.fields[fi + 1])
+				for l = li + 1, #lines do
+					if lines[l]:sub(1, #nextprefix) == nextprefix then
+						stop = l
+						break
+					end
+				end
+			end
+			if li >= stop then
+				rows[#rows + 1] = {
+					line = li,
+					field = fi,
+					key = f.key,
+					kind = "multiline",
+					prefix = prefix,
+					prefix_len = #prefix,
+					multiline_index = 1,
+				}
+				li = li + 1
+			else
+				local idx = 1
+				for l = li, stop - 1 do
+					local pre = idx == 1 and prefix or ""
+					rows[#rows + 1] = {
+						line = l,
+						field = fi,
+						key = f.key,
+						kind = "multiline",
+						prefix = pre,
+						prefix_len = #pre,
+						multiline_index = idx,
+					}
+					idx = idx + 1
+				end
+				li = stop
+			end
+		else
+			rows[#rows + 1] = {
+				line = li,
+				field = fi,
+				key = f.key,
+				kind = "text",
+				prefix = prefix,
+				prefix_len = #prefix,
+			}
+			li = li + 1
+		end
+	end
+	s.rows = rows
+	s.row_by_line = {}
+	for i, r in ipairs(rows) do
+		s.row_by_line[r.line] = i
+	end
 end
 
 local function apply_marks(s)
@@ -366,6 +564,23 @@ function M.toggle_current()
 				new = row.prefix .. "[on]"
 			end
 		end
+	elseif row.kind == "select" then
+		local opts = (s.fields[row.field] or {}).options or {}
+		if #opts == 0 then
+			return
+		end
+		local cur = row.option and row.option.value
+		local idx = 1
+		for i, opt in ipairs(opts) do
+			if opt.value == cur then
+				idx = i
+				break
+			end
+		end
+		local nxt = opts[(idx % #opts) + 1]
+		row.option = nxt
+		row.value = nxt.value
+		new = (row.prefix or "") .. option_label(nxt)
 	else
 		return
 	end
@@ -560,9 +775,17 @@ function M._open(opts)
 	map({ "n", "i" }, "<C-s>", function()
 		M.submit()
 	end, "dap-ui: submit")
-	map({ "n", "i" }, "<CR>", function()
+	map("n", "<CR>", function()
 		M.submit()
 	end, "dap-ui: submit")
+	vim.keymap.set("i", "<CR>", function()
+		local row = current_row()
+		if row and row.kind == "multiline" then
+			return "<CR>"
+		end
+		M.submit()
+		return ""
+	end, { buffer = buf, silent = true, nowait = true, expr = true, desc = "dap-ui: submit/newline" })
 	map("n", "<Esc>", function()
 		M.cancel()
 	end, "dap-ui: cancel")
@@ -581,15 +804,29 @@ function M._open(opts)
 	-- Keep the label prefix intact when backspacing in insert mode.
 	vim.keymap.set("i", "<BS>", function()
 		local r = current_row()
-		if not r or r.kind ~= "text" then
+		if not r or (r.kind ~= "text" and r.kind ~= "multiline") then
 			return "<BS>"
 		end
 		local cur = vim.api.nvim_win_get_cursor(s.win)
-		if cur[2] <= r.prefix_len then
+		if r.prefix_len > 0 and cur[2] <= r.prefix_len then
 			return ""
 		end
 		return "<BS>"
 	end, { buffer = buf, silent = true, nowait = true, expr = true, desc = "dap-ui: backspace" })
+	if vim.api.nvim_create_autocmd then
+		vim.api.nvim_create_autocmd({ "TextChanged", "TextChangedI" }, {
+			buffer = buf,
+			callback = function()
+				if state ~= s then
+					return
+				end
+				rebuild_rows(s)
+				apply_marks(s)
+				local h = #vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+				pcall(vim.api.nvim_win_set_height, s.win, math.max(1, math.min(h, 12)))
+			end,
+		})
+	end
 
 	-- Close when the source cursor moves away from the anchor line.
 	if s.anchor == "line" and vim.api.nvim_create_autocmd then

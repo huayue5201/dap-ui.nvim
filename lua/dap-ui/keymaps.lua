@@ -114,8 +114,13 @@ M.actions = {
 	toggle_panel = function()
 		require("dap-ui").toggle_panel()
 	end,
+	--- 直接对光标下表达式/可视选区做 hover 求值
 	evaluate = function()
 		return require("dap-ui").hover()
+	end,
+	--- 打开浮动输入框交互式求值（:DapCoreUI eval 无参数）
+	eval = function()
+		return require("dap-ui.commands").eval_expression()
 	end,
 	--- 让执行指针跳到当前行（gotoTargets + goto）
 	goto_current_line = function()

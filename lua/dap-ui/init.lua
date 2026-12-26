@@ -77,6 +77,8 @@ local cfg = {
 		viewers = {},
 	},
 	terminal = { enabled = true, height = 10, auto_close = true, keep_focus = false },
+	-- REPL：auto_insert = false 时打开/聚焦/普通模式回车提交后不自动进入 insert
+	repl = { auto_insert = true },
 	statusline = true,
 	-- UI 美化高亮总开关：true 启用内置配色（断点状态、停住行、图标、标签、hover 类型色等）；
 	-- false 时不定义这些装饰性高亮，UI 退回 Neovim 默认配色（仍保留功能与配置显式覆盖）。
@@ -663,6 +665,11 @@ function M.setup(opts)
 			cfg.terminal[k] = v
 		end
 	end
+	if opts.repl then
+		for k, v in pairs(opts.repl) do
+			cfg.repl[k] = v
+		end
+	end
 	if type(opts.prompt) == "string" then
 		cfg.prompt.style = opts.prompt
 	elseif type(opts.prompt) == "table" then
@@ -756,11 +763,19 @@ end
 
 --- 求值光标下的表达式（只读：不改变任何 core 状态）。
 function M.hover(expression, opts)
+	local enabled = cfg.hover.enabled
+	if opts and opts.enabled ~= nil then
+		enabled = opts.enabled
+	end
 	return hover.hover({
 		core = ui_core(),
 		expression = expression,
-		enabled = cfg.hover.enabled,
+		enabled = enabled,
 		fallback = opts and opts.fallback,
+		silent = opts and opts.silent,
+		context = opts and opts.context,
+		frame_id = opts and opts.frame_id,
+		frame_label = opts and opts.frame_label,
 	})
 end
 

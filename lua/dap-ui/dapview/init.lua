@@ -1780,6 +1780,19 @@ refresh_winbar_current = function()
 	if ok and s0 then
 		st = render_status.status_short(s0, { error = status_mod.error() })
 	end
+	if state.section == "repl" and state.model then
+		local okf, frame = pcall(function()
+			return state.model:selected_frame_node()
+		end)
+		if okf and frame then
+			local src = frame.source and (frame.source.path or frame.source.name) or ""
+			local base = src ~= "" and vim.fn.fnamemodify(src, ":t") or ""
+			local loc = base ~= "" and (base .. ":" .. tostring(frame.line or 0)) or ""
+			if loc ~= "" then
+				st = st ~= "" and (st .. " · " .. loc) or loc
+			end
+		end
+	end
 	local value = cfg.winbar.show and M.winbar_string(state.section, st) or ""
 	local cache = state._winbar_cache
 	if cache and cache.win == state.win and cache.value == value then
@@ -3123,6 +3136,7 @@ local function console_flush()
 	local items = shared.output_queue
 	shared.output_queue = {}
 	state.model:console_append_batch(items)
+	repl.append_rows(items)
 end
 
 local function other_active_sessions(except_id)
@@ -3263,9 +3277,13 @@ function M.on_event(event, payload)
 		schedule_render()
 	elseif event == "session.exception" then
 		if payload and payload.exception then
-			state.model:console_append("── exception: " .. tostring(exception_fmt.summary(payload.exception) or "exception"), "error")
+			local line = "── exception: " .. tostring(exception_fmt.summary(payload.exception) or "exception")
+			state.model:console_append(line, "error")
+			repl.append(line, "error")
 		elseif payload and payload.error then
-			state.model:console_append("── exception info unavailable: " .. tostring(payload.error.message or payload.error.code or payload.error), "error")
+			local line = "── exception info unavailable: " .. tostring(payload.error.message or payload.error.code or payload.error)
+			state.model:console_append(line, "error")
+			repl.append(line, "error")
 		end
 		schedule_render()
 	elseif event == "session.stopping" then
@@ -3281,7 +3299,9 @@ function M.on_event(event, payload)
 		end
 		local code = payload and payload.exit_code
 		local suffix = code ~= nil and ("（exit code " .. tostring(code) .. "）") or ""
-		state.model:console_append("── debuggee exited" .. suffix .. " ──", "console")
+		local line = "── debuggee exited" .. suffix .. " ──"
+		state.model:console_append(line, "console")
+		repl.append(line, "console")
 		state.model:reset({ keep_thread = true })
 		schedule_render()
 	elseif event == "session.launching" then
@@ -3305,10 +3325,10 @@ function M.on_event(event, payload)
 				end
 			end
 			if not seen then
-				state.model:console_append(
-					"Hint: lldb-dap console uses command mode: prefix expressions with ?expr, or type commands directly (e.g. bt / frame variable)",
-					"muted"
-				)
+				local hint =
+					"Hint: lldb-dap console uses command mode: prefix expressions with ?expr, or type commands directly (e.g. bt / frame variable)"
+				state.model:console_append(hint, "muted")
+				repl.append(hint, "console")
 			end
 		end
 		-- 启动后立刻把面板打开（即使还没停到断点），否则进程秒退时用户什么也看不到
@@ -3325,6 +3345,7 @@ function M.on_event(event, payload)
 			line = line .. "\n  " .. tostring(payload.hint)
 		end
 		state.model:console_append(line, "error")
+		repl.append(line, "error")
 		if cfg.auto_open and not M.is_open() then
 			M.open()
 		end
@@ -3511,6 +3532,7 @@ local function append_console(text, kind)
 		return
 	end
 	state.model:console_append(text, kind)
+	repl.append(text, kind)
 end
 
 function M.dump(label, text, is_err)

@@ -11,9 +11,9 @@
 - **dapview 布局（默认）**：复刻 nvim-dap-view 风格的单窗口 + winbar 标签页；支持鼠标点击和标签快捷键；顶部工具栏浮窗（继续/单步/停止，可配置位置/竖排/winbar 模式）。
 - **section**：Watches / Scopes / Exceptions / Breakpoints / Threads / Disassembly / Memory / REPL / Sessions / Console / Modules，可通过 `register_section` 扩展。
 - **断点 UI**：`<leader>db` 一键切换普通断点，`<leader>dB` 在光标行下方弹出断点类型菜单（普通/条件日志/列/函数/数据/硬件/异常），选定后在行下单个浮窗内逐行填写字段（Tab 切字段、`<C-s>`/`<CR>` 提交、`<Esc>` 取消、Up/Down 历史、LSP 补全）；符号/按类型图标、状态色、行尾条件/命中/日志/命中次数、跨文件 `]B`/`[B`、条件/列/函数/数据/硬件/异常断点表单、按项目持久化（默认由 core 开启）、按类型自动高亮。
-- **求值与 hover**：`<leader>dve` / `K` 在源码处求值并弹窗；第二次 `K` 聚焦浮窗，树可展开（`<CR>`），`q`/`Esc` 关闭；悬停/行内值随状态自动清理。
+- **求值与 hover**：`<leader>dve`（输入框） / `<leader>dvh`（直接求值） / `:DapCoreUI eval [expr]` / `K` 在源码处求值并弹窗（显式表达式直接求值；无参数时弹出浮动输入框，预填可视选区/光标下表达式，使用 `repl` evaluate context，支持多行表达式（插入模式 `<CR>` 换行、`<C-s>` 提交）、`Tab` 到 Frame 字段后空格切换栈帧，eval 历史持久化到 `stdpath("state")/dap-ui/history.json`）；浮窗带当前帧标题，树可展开（`<CR>`），`y` 复制当前行，`w` 加入监视，第二次 `K` 聚焦浮窗，`q`/`Esc` 关闭；悬停/行内值随状态自动清理。
 - **行内值**：停住时用 treesitter 把当前帧作用域内的变量值贴到定义处（Rust/Go/Python 等），支持 `position = "eol"`。
-- **监视 / REPL / 输出**：监视表达式按选中帧求值并可展开；REPL 是 buffer 内可交互的 `dap> ` 提示符（历史/补全）；Console 可按 `/` 过滤。
+- **监视 / REPL / 输出**：监视表达式按选中帧求值并可展开；REPL 是 buffer 内可交互的 Debug Console：滚动回显 adapter 输出/异常/求值结果，底部固定 `dap> ` 输入行（历史/补全，提示符在普通模式下不可选中/删除，`repl.auto_insert` 控制是否自动进入插入模式，winbar 显示当前帧），`console_clear` 清空回显；Console 是只读输出列表，可按 `/` 过滤。
 - **反汇编 / 内存**：依赖 adapter 能力（能力未知不阻止；不支持时显示明确说明）。disasm 标记当前指令；memory 支持读地址/表达式并写入十六进制。
 - **能力门禁提示**：不支持的断点类型/修饰符仍可创建和保存，同步时跳过并给出明确 WARN。
 - **帮助浮窗**：`:DapCoreUI help` 自动汇总已映射的 DAP 键位与可用命令。
@@ -74,6 +74,8 @@ map("n", "<leader>dr", "<cmd>DapCoreUI continue<CR>", { desc = "DAP continue" })
 map("n", "<leader>db", "<cmd>DapCoreUI toggle-breakpoint<CR>", { desc = "DAP toggle breakpoint" })
 map("n", "<leader>dt", "<cmd>DapCoreUI toggle-breakpoint-enabled<CR>", { desc = "DAP enable/disable breakpoint" })
 map("n", "<leader>dB", "<cmd>DapCoreUI breakpoint-menu<CR>", { desc = "DAP breakpoint type menu" })
+map("n", "<leader>dve", "<cmd>DapCoreUI eval<CR>", { desc = "DAP evaluate expression (prompt)" })
+map("n", "<leader>dvh", "<cmd>DapCoreUI hover<CR>", { desc = "DAP hover evaluate under cursor" })
 map("n", "<leader>dn", "<cmd>DapCoreUI step-over<CR>", { desc = "DAP step over" })
 map("n", "<leader>di", "<cmd>DapCoreUI step-into<CR>", { desc = "DAP step into" })
 map("n", "<leader>do", "<cmd>DapCoreUI step-out<CR>", { desc = "DAP step out" })
@@ -81,6 +83,7 @@ map("n", "<leader>du", "<cmd>DapCoreUI panel<CR>", { desc = "DAP panel" })
 map("n", "<leader>dL", "<cmd>DapShowLog<CR>", { desc = "DAP show log" })
 map("n", "<leader>dm", "<cmd>DapCoreUI menu<CR>", { desc = "DAP UI menu" })
 map("n", "<leader>d?", "<cmd>DapCoreUI help<CR>", { desc = "DAP help" })
+-- <leader>dve 打开输入框；<leader>dvh 直接求值光标下表达式
 ```
 
 插件不提供默认全局映射，按需显式传入 `mappings`（支持 action 名、函数或 `<cmd>` 字符串）：
@@ -90,6 +93,8 @@ require("dap-ui.keymaps").apply({
   mappings = {
     ["<leader>db"] = { action = "toggle_breakpoint", desc = "DAP toggle breakpoint" },
     ["<leader>dn"] = { action = "step_over", desc = "DAP step over" },
+    ["<leader>dve"] = { action = "eval", desc = "DAP evaluate expression (prompt)" },
+    ["<leader>dvh"] = { action = "evaluate", desc = "DAP evaluate under cursor" },
   },
 })
 ```
@@ -120,9 +125,9 @@ require("dap-ui.keymaps").apply({
 | `next-breakpoint` / `prev-breakpoint` | 跨文件跳转到下一个/上一个断点（沿用 `]B`/`[B`） |
 | `exceptions [filter]`（别名 `edit`） | 异常断点表单（多选 adapter 支持的过滤器） |
 | `watch <expr>` | 添加监视表达式 |
-| `eval [expr]` | 在当前帧求值并输出到 console |
+| `eval [expr]` | 求值并显示在 hover 浮窗；带表达式直接求值（`context = "repl"`），无参数时弹出浮动输入框（预填可视选区/光标下表达式；支持多行输入、帧选择、持久化历史，提交后显示结果） |
 | `hover` | 在光标处求值并弹出浮窗（等同 `K`；`hover.enabled = false` 时 `K` 不覆盖、保留 LSP hover） |
-| `repl [expr]` | 面板 REPL section 求值 |
+| `repl [expr]` | 打开 Debug Console（REPL section）；带表达式时预填到输入行，不自动提交 |
 | `menu` | 用 `vim.ui.select` 选择并打开 panel section |
 | `log` / `log-level [level]` | 线日志 section（开启日志后出现）/ 设置日志级别（菜单用 `●` 标出当前等级；off/error/warn/info/debug，持久化到 `stdpath("state")/dap-core/log.json`） |
 | `:DapShowLog` | 在独立分屏查看当前线日志（默认关闭，需先开启日志） |
@@ -199,6 +204,7 @@ require("dap-ui").setup({
   inline = { enabled = true, scope = "all", position = "inline", max = 50, count = 100, max_len = 60 },
   hover = { enabled = true, on_cursor_hold = false }, -- 同时控制调试会话中 K 是否覆盖为 DAP hover
   terminal = { enabled = true, height = 10, auto_close = true, keep_focus = false }, -- false：不弹终端窗口，后台接管 runInTerminal
+  repl = { auto_insert = true }, -- false：打开/聚焦/普通模式回车提交后不自动进入 insert
   -- 可选功能框架：features[name] = false 关闭对应功能（不加载模块、不注册命令/动作/事件/section）
   features = { viewer = false }, -- 可选：viewer / disasm / memory / terminal
   views = { disasm = true, memory = true }, -- false 关闭对应视图（也可整表 views = false）

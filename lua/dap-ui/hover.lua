@@ -247,7 +247,21 @@ local function resolve_frame_id(core, path, line, cb, snapshot)
 			end
 		end
 		best = best or frames[1]
-		cb(best and best.id)
+		local label
+		if best then
+			local src = best.source and (best.source.path or best.source.name) or ""
+			local base = src ~= "" and vim.fn.fnamemodify(src, ":t") or ""
+			local loc = base ~= "" and (base .. ":" .. tostring(best.line or 0)) or ""
+			local name = type(best.name) == "string" and best.name ~= "" and best.name or ""
+			if name ~= "" and loc ~= "" then
+				label = name .. " · " .. loc
+			elseif name ~= "" then
+				label = name
+			elseif loc ~= "" then
+				label = loc
+			end
+		end
+		cb(best and best.id, label, best)
 	end)
 end
 
@@ -426,6 +440,9 @@ local function build_float_lines(st)
 	local function add(text, row)
 		lines[#lines + 1] = text
 		rows[#rows + 1] = row or { kind = "text" }
+	end
+	if st.frame then
+		add(st.frame, { kind = "frame", spans = { { 0, #st.frame, "DapHoverType" } } })
 	end
 	if st.plain then
 		for _, l in ipairs(st.plain) do
@@ -632,6 +649,28 @@ local function attach_float_keys(buf, source_win)
 		toggle_at_cursor,
 		{ buffer = buf, silent = true, nowait = true, desc = "dap-ui: toggle expand" }
 	)
+	vim.keymap.set("n", "y", function()
+		local ok, text = pcall(vim.api.nvim_get_current_line)
+		if not ok or not text then
+			return
+		end
+		pcall(vim.fn.setreg, '"', text)
+		pcall(vim.fn.setreg, "+", text)
+		pcall(vim.fn.setreg, "*", text)
+		vim.notify("dap-ui: copied " .. text, vim.log.levels.INFO)
+	end, { buffer = buf, silent = true, nowait = true, desc = "dap-ui: copy hover line" })
+	vim.keymap.set("n", "w", function()
+		local st = state
+		if not st or not st.expr or st.expr == "" then
+			return
+		end
+		local ok, err = pcall(require("dap-ui").add_watch, st.expr)
+		if not ok then
+			vim.notify("dap-ui: add watch failed: " .. tostring(err), vim.log.levels.WARN)
+		else
+			vim.notify("dap-ui: watching " .. st.expr, vim.log.levels.INFO)
+		end
+	end, { buffer = buf, silent = true, nowait = true, desc = "dap-ui: add expression to watch" })
 	-- 离开浮窗（例如按 <C-w>w、鼠标点击源码）时关闭并清掉状态，避免残留浮窗和下次 K 误判
 	vim.api.nvim_create_autocmd("WinLeave", {
 		buffer = buf,
@@ -653,7 +692,7 @@ end
 
 --- 求值光标下的表达式，结果放进浮窗。
 --- 第一次 K：求值并显示；同一位置再按 K：把焦点移进浮窗（<CR> 展开变量、q/Esc/K 关闭）。
----@param opts { core:table, expression:string?, enabled:boolean?, fallback:fun()? }
+---@param opts { core:table, expression:string?, enabled:boolean?, fallback:fun()?, silent?:boolean?, context?:string, frame_id?:integer, frame_label?:string }
 ---@return boolean
 function M.hover(opts)
 	opts = opts or {}
@@ -662,6 +701,7 @@ function M.hover(opts)
 		return false
 	end
 	local fallback = opts.fallback
+	local context = opts.context or "hover"
 	if opts.enabled == false then
 		if fallback then
 			fallback()
@@ -736,6 +776,7 @@ function M.hover(opts)
 
 	local request_pos = { cur_pos[1], cur_pos[2] }
 	local cur_path = vim.api.nvim_buf_get_name(0)
+	local frame_label
 
 	local function open_float(st_new)
 		vim.schedule(function()
@@ -743,6 +784,7 @@ function M.hover(opts)
 				return
 			end
 			close_float(false)
+			st_new.frame = st_new.frame or frame_label
 			local lines = build_float_lines(st_new)
 			local width = 0
 			for _, l in ipairs(lines) do
@@ -780,6 +822,7 @@ function M.hover(opts)
 			source_pos = request_pos,
 			expr = expr,
 			core = core,
+			frame = frame_label,
 			plain = lines,
 			expanded = {},
 			vars = {},
@@ -795,6 +838,7 @@ function M.hover(opts)
 			source_pos = request_pos,
 			expr = display_expr,
 			core = core,
+			frame = frame_label,
 			root = {
 				value = value ~= nil and tostring(value) or "",
 				type = body and body.type,
@@ -818,8 +862,9 @@ function M.hover(opts)
 		end
 	end
 
-	resolve_frame_id(core, cur_path, cur_pos[1], function(fid)
-		core.query("evaluate", { expression = expr, frame_id = fid, context = "hover" }, function(err, body)
+	local function evaluate_with_frame(fid, label)
+		frame_label = label
+		core.query("evaluate", { expression = expr, frame_id = fid, context = context }, function(err, body)
 			if err and fid then
 				local msg = tostring(err.message or err)
 				if
@@ -835,7 +880,7 @@ function M.hover(opts)
 						end
 						core.query(
 							"evaluate",
-							{ expression = eval_name, frame_id = fid, context = "hover" },
+							{ expression = eval_name, frame_id = fid, context = context },
 							function(err2, body2)
 								if err2 or not usable_value(body2) then
 									fail(err, body)
@@ -854,7 +899,14 @@ function M.hover(opts)
 				show_result(expr, body)
 			end
 		end)
-	end, snap)
+	end
+	if opts.frame_id ~= nil then
+		evaluate_with_frame(opts.frame_id, opts.frame_label)
+	else
+		resolve_frame_id(core, cur_path, cur_pos[1], function(fid, label)
+			evaluate_with_frame(fid, label)
+		end, snap)
+	end
 	return true
 end
 

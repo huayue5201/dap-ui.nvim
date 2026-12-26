@@ -36,6 +36,132 @@ local function buf_valid()
 	return state.buf ~= nil and vim.api.nvim_buf_is_valid(state.buf)
 end
 
+local function auto_insert()
+	local ok, ui = pcall(require, "dap-ui")
+	local cfg = ok and type(ui.config) == "function" and ui.config() or {}
+	local repl_cfg = type(cfg) == "table" and cfg.repl or nil
+	return not (type(repl_cfg) == "table" and repl_cfg.auto_insert == false)
+end
+
+local function want_insert(opts)
+	if opts and opts.insert ~= nil then
+		return opts.insert
+	end
+	return auto_insert()
+end
+
+--- 写入 buffer；普通模式下 buffer 是 nomodifiable，这里临时打开再恢复。
+local function write_lines(buf, first, last, strict, lines)
+	if not (buf and vim.api.nvim_buf_is_valid(buf)) then
+		return
+	end
+	local was = vim.bo[buf].modifiable
+	if not was then
+		vim.bo[buf].modifiable = true
+	end
+	local ok, err = pcall(vim.api.nvim_buf_set_lines, buf, first, last, strict, lines)
+	if not was and vim.api.nvim_buf_is_valid(buf) then
+		vim.bo[buf].modifiable = false
+	end
+	if not ok then
+		error(err)
+	end
+end
+
+--- 普通模式光标不能落在输入行提示符上。
+local function clamp_input_cursor()
+	if not (valid(state.win) and buf_valid()) then
+		return
+	end
+	local win = vim.api.nvim_get_current_win()
+	if win ~= state.win or vim.api.nvim_win_get_buf(win) ~= state.buf then
+		return
+	end
+	local last = vim.api.nvim_buf_line_count(state.buf)
+	local cur = vim.api.nvim_win_get_cursor(win)
+	if cur[1] == last and cur[2] < #PROMPT then
+		pcall(vim.api.nvim_win_set_cursor, win, { last, #PROMPT })
+	end
+end
+
+--- 让空输入行也能把光标停在提示符之后的列（普通模式光标在行末少一列）。
+local function ensure_onemore(win)
+	local ve = vim.wo[win].virtualedit or ""
+	if ve == "all" then
+		return
+	end
+	local parts = {}
+	for p in ve:gmatch("[^,]+") do
+		parts[#parts + 1] = p
+	end
+	if not vim.tbl_contains(parts, "onemore") then
+		parts[#parts + 1] = "onemore"
+		vim.wo[win].virtualedit = table.concat(parts, ",")
+	end
+end
+
+local function setup_protection(buf)
+	local aug = vim.api.nvim_create_augroup("dap-ui-repl-" .. buf, { clear = true })
+	vim.api.nvim_create_autocmd({ "CursorMoved", "CursorMovedI" }, {
+		group = aug,
+		buffer = buf,
+		callback = clamp_input_cursor,
+	})
+	vim.api.nvim_create_autocmd("InsertEnter", {
+		group = aug,
+		buffer = buf,
+		callback = function()
+			vim.bo[buf].modifiable = true
+		end,
+	})
+	vim.api.nvim_create_autocmd("InsertLeave", {
+		group = aug,
+		buffer = buf,
+		callback = function()
+			vim.bo[buf].modifiable = false
+			clamp_input_cursor()
+		end,
+	})
+end
+
+--- 普通模式按 i/a/A/I/gI：先打开 modifiable 再进入 insert，并跳到输入行。
+local function start_insert_at_input(win, kind)
+	if not (buf_valid() and valid(win)) then
+		return
+	end
+	local last = vim.api.nvim_buf_line_count(state.buf)
+	local line = vim.api.nvim_buf_get_lines(state.buf, last - 1, last, false)[1] or ""
+	local cur = vim.api.nvim_win_get_cursor(win)
+	local at_input = cur[1] == last
+	local col = at_input and math.max(cur[2], #PROMPT) or #line
+	if kind == "I" then
+		pcall(vim.api.nvim_win_set_cursor, win, { last, #PROMPT })
+		vim.bo[state.buf].modifiable = true
+		vim.cmd("startinsert")
+	elseif kind == "i" then
+		if not at_input then
+			col = #line
+		end
+		pcall(vim.api.nvim_win_set_cursor, win, { last, math.min(col, #line) })
+		vim.bo[state.buf].modifiable = true
+		vim.cmd("startinsert")
+	elseif kind == "a" then
+		if not at_input then
+			pcall(vim.api.nvim_win_set_cursor, win, { last, #line })
+		elseif cur[2] < #line then
+			pcall(vim.api.nvim_win_set_cursor, win, { last, cur[2] + 1 })
+		else
+			pcall(vim.api.nvim_win_set_cursor, win, { last, #line })
+		end
+		vim.bo[state.buf].modifiable = true
+		vim.cmd("startinsert")
+	else -- A
+		pcall(vim.api.nvim_win_set_cursor, win, { last, #line })
+		vim.bo[state.buf].modifiable = true
+		vim.cmd("startinsert!")
+	end
+end
+
 --- 保证最后一行以提示符开头（输入行就是 buffer 里的真实文本）。
 local function ensure_prompt()
 	if not buf_valid() then
@@ -45,7 +171,7 @@ local function ensure_prompt()
 	local line = vim.api.nvim_buf_get_lines(state.buf, count - 1, count, false)[1] or ""
 	if line:sub(1, #PROMPT) ~= PROMPT then
 		local rest = line:match("^dap>%s?(.*)$") or line
-		vim.api.nvim_buf_set_lines(state.buf, count - 1, count, false, { PROMPT .. rest })
+		write_lines(state.buf, count - 1, count, false, { PROMPT .. rest })
 	end
 end
 
@@ -68,7 +194,7 @@ local function insert_before_input(lines)
 	local was_input = cursor_on_input()
 	local cur = was_input and vim.api.nvim_win_get_cursor(state.win) or nil
 	local count = vim.api.nvim_buf_line_count(state.buf)
-	vim.api.nvim_buf_set_lines(state.buf, count - 1, count - 1, false, lines)
+	write_lines(state.buf, count - 1, count - 1, false, lines)
 	if was_input and valid(state.win) and vim.api.nvim_win_get_buf(state.win) == state.buf then
 		local newline = vim.api.nvim_buf_line_count(state.buf)
 		local col = cur and cur[2] or 0
@@ -76,6 +202,39 @@ local function insert_before_input(lines)
 		pcall(vim.api.nvim_win_set_cursor, state.win, { newline, math.min(col, #input) })
 	end
 	ensure_prompt()
+end
+
+--- 往 REPL 历史里追加只读输出（adapter stdout/stderr、异常、dump 等）。
+--- 只有 REPL buffer 存在时才追加；不会自动创建 buffer。
+---@param text string?
+---@param kind "console"|"error"|string?
+function M.append(text, kind)
+	if not buf_valid() then
+		return
+	end
+	local lines = split_lines(text)
+	insert_before_input(lines)
+	if kind == "error" then
+		local count = vim.api.nvim_buf_line_count(state.buf)
+		local first = count - #lines - 1
+		local ns = hl_ns()
+		for i = 1, #lines do
+			vim.api.nvim_buf_set_extmark(state.buf, ns, math.max(0, first + i - 1), 0, {
+				end_col = #lines[i],
+				hl_group = "DiagnosticError",
+			})
+		end
+	end
+end
+
+--- 批量追加模型 console 行（每项 { text=string, kind=string? }）。
+function M.append_rows(items)
+	if not buf_valid() or type(items) ~= "table" then
+		return
+	end
+	for _, item in ipairs(items) do
+		M.append(item.text, item.kind)
+	end
 end
 
 local function current_input()
@@ -97,7 +256,7 @@ local function set_input(text)
 	end
 	local count = vim.api.nvim_buf_line_count(state.buf)
 	local text2 = PROMPT .. tostring(text or "")
-	vim.api.nvim_buf_set_lines(state.buf, count - 1, count, false, { text2 })
+	write_lines(state.buf, count - 1, count, false, { text2 })
 	ensure_prompt()
 	if valid(state.win) and vim.api.nvim_get_current_win() == state.win then
 		pcall(vim.api.nvim_win_set_cursor, state.win, { count, #text2 })
@@ -111,7 +270,7 @@ local function commit_line(expr)
 	end
 	local count = vim.api.nvim_buf_line_count(state.buf)
 	local input = PROMPT .. tostring(expr or "")
-	vim.api.nvim_buf_set_lines(state.buf, count - 1, count, false, { input, PROMPT })
+	write_lines(state.buf, count - 1, count, false, { input, PROMPT })
 	ensure_prompt()
 	if valid(state.win) then
 		local line = vim.api.nvim_buf_line_count(state.buf)
@@ -281,12 +440,24 @@ end
 
 local function submit_current()
 	local expr = current_input()
+	local was_insert = vim.fn.mode():sub(1, 1) == "i"
+	local should_insert = was_insert or auto_insert()
 	if expr:gsub("%s", "") == "" then
-		vim.cmd("startinsert!")
+		if should_insert then
+			if buf_valid() then
+				vim.bo[state.buf].modifiable = true
+			end
+			vim.cmd("startinsert!")
+		end
 		return
 	end
 	M.submit(expr)
-	vim.cmd("startinsert!")
+	if should_insert then
+		if buf_valid() then
+			vim.bo[state.buf].modifiable = true
+		end
+		vim.cmd("startinsert!")
+	end
 end
 
 local function hist(delta)
@@ -308,7 +479,7 @@ local function clear()
 	if not buf_valid() then
 		return
 	end
-	vim.api.nvim_buf_set_lines(state.buf, 0, -1, false, { PROMPT })
+	write_lines(state.buf, 0, -1, false, { PROMPT })
 	ensure_prompt()
 	if valid(state.win) and vim.api.nvim_get_current_win() == state.win then
 		pcall(vim.api.nvim_win_set_cursor, state.win, { 1, 0 })
@@ -322,13 +493,13 @@ local function migrate_legacy(buf)
 	end
 	local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
 	if #lines == 0 then
-		vim.api.nvim_buf_set_lines(buf, 0, -1, false, { PROMPT })
+		write_lines(buf, 0, -1, false, { PROMPT })
 		return
 	end
 	local last = #lines
 	if lines[last]:sub(1, #PROMPT) ~= PROMPT then
 		lines[last] = PROMPT .. lines[last]
-		vim.api.nvim_buf_set_lines(buf, last - 1, last, false, { lines[last] })
+		write_lines(buf, last - 1, last, false, { lines[last] })
 	end
 end
 
@@ -337,21 +508,34 @@ function M.open(opts)
 	if state.buf and vim.api.nvim_buf_is_valid(state.buf) and (opts.win or (state.win and valid(state.win))) then
 		local win = opts.win and vim.api.nvim_win_is_valid(opts.win) and opts.win or state.win
 		ensure_prompt()
+		local insert = want_insert(opts)
 		if opts.win then
 			-- 由宿主窗口（如 dap-view 布局）接管显示：不新建窗口、不改 winbar/焦点
 			vim.api.nvim_win_set_buf(win, state.buf)
 			state.win = win
-			if opts.insert ~= false then
+			ensure_onemore(win)
+			if insert then
 				vim.api.nvim_set_current_win(win)
 				local last = vim.api.nvim_buf_line_count(state.buf)
 				local input = vim.api.nvim_buf_get_lines(state.buf, last - 1, last, false)[1] or ""
 				pcall(vim.api.nvim_win_set_cursor, win, { last, #input })
+				vim.bo[state.buf].modifiable = true
 				vim.cmd("startinsert!")
+			else
+				vim.bo[state.buf].modifiable = false
+				clamp_input_cursor()
 			end
 			return win, state.buf
 		end
 		vim.api.nvim_set_current_win(state.win)
-		vim.cmd("startinsert!")
+		ensure_onemore(state.win)
+		if insert then
+			vim.bo[state.buf].modifiable = true
+			vim.cmd("startinsert!")
+		else
+			vim.bo[state.buf].modifiable = false
+			clamp_input_cursor()
+		end
 		return state.win, state.buf
 	end
 	local buf = state.buf
@@ -361,9 +545,32 @@ function M.open(opts)
 		vim.bo[buf].swapfile = false
 		vim.bo[buf].filetype = "dap-repl"
 		pcall(vim.api.nvim_buf_set_name, buf, "dap-repl://console")
-		-- REPL 永远可编辑：最后一行就是输入行（不能 modifiable=false，否则 startinsert 报 E21）
+		-- 创建时先可写（普通模式会由 InsertLeave / 打开流程切回 nomodifiable）
 		vim.bo[buf].modifiable = true
-		vim.api.nvim_buf_set_lines(buf, 0, -1, false, { PROMPT })
+		local seed_lines, seed_kinds = {}, {}
+		local ok_model, model = pcall(function()
+			return require("dap-ui.panel").model()
+		end)
+		if ok_model and type(model) == "table" and type(model.console) == "table" then
+			for _, row in ipairs(model.console) do
+				local text = tostring(row.text or "")
+				for _, line in ipairs(split_lines(text)) do
+					seed_lines[#seed_lines + 1] = line
+					seed_kinds[#seed_kinds + 1] = row.kind
+				end
+			end
+		end
+		seed_lines[#seed_lines + 1] = PROMPT
+		write_lines(buf, 0, -1, false, seed_lines)
+		local ns = hl_ns()
+		for i, kind in ipairs(seed_kinds) do
+			if kind == "error" then
+				vim.api.nvim_buf_set_extmark(buf, ns, i - 1, 0, {
+					end_col = #seed_lines[i],
+					hl_group = "DiagnosticError",
+				})
+			end
+		end
 	else
 		migrate_legacy(buf)
 	end
@@ -384,6 +591,8 @@ function M.open(opts)
 		vim.api.nvim_set_current_win(win)
 	end
 	state.buf, state.win = buf, win
+	ensure_onemore(win)
+	setup_protection(buf)
 	pcall(require("dap-ui.repl_highlights").attach, buf)
 	ensure_prompt()
 	local function map(lhs, fn, mode)
@@ -422,7 +631,7 @@ function M.open(opts)
 			cut = #PROMPT + 1
 		end
 		local newline = line:sub(1, cut - 1) .. line:sub(col + 1)
-		vim.api.nvim_buf_set_lines(state.buf, cur[1] - 1, cur[1], false, { newline })
+		write_lines(state.buf, cur[1] - 1, cur[1], false, { newline })
 		pcall(vim.api.nvim_win_set_cursor, state.win, { cur[1], cut - 1 })
 	end
 	local function delete_to_start()
@@ -437,7 +646,7 @@ function M.open(opts)
 		end
 		local line = vim.api.nvim_buf_get_lines(state.buf, cur[1] - 1, cur[1], false)[1] or ""
 		local newline = PROMPT .. line:sub(col + 1)
-		vim.api.nvim_buf_set_lines(state.buf, cur[1] - 1, cur[1], false, { newline })
+		write_lines(state.buf, cur[1] - 1, cur[1], false, { newline })
 		pcall(vim.api.nvim_win_set_cursor, state.win, { cur[1], #PROMPT })
 	end
 	local function go_left()
@@ -477,28 +686,74 @@ function M.open(opts)
 	map("<Left>", go_left, "i")
 	map("<Home>", go_home, "i")
 	map("<C-a>", go_home, "i")
+	map("<C-o>", function()
+		vim.cmd("stopinsert")
+	end, "i")
+	for lhs, kind in pairs({ i = "i", a = "a", A = "A", I = "I", gI = "I" }) do
+		map(lhs, function()
+			start_insert_at_input(state.win, kind)
+		end, "n")
+	end
 	if not opts.no_winbar then
 		vim.keymap.set("n", "q", function()
 			M.close()
 		end, { buffer = buf, silent = true, desc = "dap-ui: close REPL" })
 	end
+	local insert = want_insert(opts)
 	if not opts.win then
 		vim.api.nvim_set_current_win(anchor)
 		vim.api.nvim_set_current_win(win)
 		local last = vim.api.nvim_buf_line_count(buf)
 		local input = vim.api.nvim_buf_get_lines(buf, last - 1, last, false)[1] or ""
 		pcall(vim.api.nvim_win_set_cursor, win, { last, #input })
-		vim.cmd("startinsert!")
+		if insert then
+			vim.bo[buf].modifiable = true
+			vim.cmd("startinsert!")
+		else
+			vim.bo[buf].modifiable = false
+			clamp_input_cursor()
+		end
 	else
 		vim.api.nvim_set_current_win(win)
 		local last = vim.api.nvim_buf_line_count(buf)
 		local input = vim.api.nvim_buf_get_lines(buf, last - 1, last, false)[1] or ""
 		pcall(vim.api.nvim_win_set_cursor, win, { last, #input })
-		if opts.insert ~= false then
+		if insert then
+			vim.bo[buf].modifiable = true
 			vim.cmd("startinsert!")
+		else
+			vim.bo[buf].modifiable = false
+			clamp_input_cursor()
 		end
 	end
 	return win, buf
+end
+
+--- 设置当前输入行文本（不提交）。
+function M.set_input(text)
+	set_input(text)
+end
+
+--- 聚焦 REPL 输入行；insert 默认跟随 repl.auto_insert（buffer 未打开时无操作）。
+function M.focus(insert)
+	if not (buf_valid() and valid(state.win)) then
+		return
+	end
+	vim.api.nvim_set_current_win(state.win)
+	ensure_onemore(state.win)
+	if insert == nil then
+		insert = auto_insert()
+	end
+	if insert then
+		local last = vim.api.nvim_buf_line_count(state.buf)
+		local input = vim.api.nvim_buf_get_lines(state.buf, last - 1, last, false)[1] or ""
+		pcall(vim.api.nvim_win_set_cursor, state.win, { last, #input })
+		vim.bo[state.buf].modifiable = true
+		vim.cmd("startinsert!")
+	else
+		vim.bo[state.buf].modifiable = false
+		clamp_input_cursor()
+	end
 end
 
 function M.close()

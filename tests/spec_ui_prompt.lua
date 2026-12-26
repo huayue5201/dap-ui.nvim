@@ -109,3 +109,34 @@ describe("dap-ui.prompt history", function()
 		assert_eq(#prompt.history.log_message, prompt.HISTORY_MAX)
 	end)
 end)
+
+describe("dap-ui.prompt multiline and select", function()
+	local F = {
+		{
+			key = "frame",
+			label = "Frame",
+			kind = "select",
+			options = {
+				{ value = 1, label = "main" },
+				{ value = 2, label = "caller" },
+			},
+		},
+		{ key = "eval", label = "Expression", kind = "multiline" },
+	}
+
+	it("builds select label and multiline lines, collect restores values", function()
+		local lines = prompt.build_lines(F, { frame = 2, eval = "a +\nb" })
+		assert_eq(lines[1], "caller")
+		assert_eq(lines[2], "a +")
+		assert_eq(lines[3], "b")
+		local v = prompt.collect(F, lines)
+		assert_eq(v.frame, 2)
+		assert_eq(v.eval, "a +\nb")
+	end)
+
+	it("multiline default empty keeps one empty line", function()
+		local lines = prompt.build_lines(F, { frame = 1 })
+		assert_eq(#lines, 2)
+		assert_eq(prompt.collect(F, lines).eval, "")
+	end)
+end)

@@ -290,7 +290,12 @@ vim.api.nvim_feedkeys(
 )
 local repl_ok = vim.wait(5000, function()
 	local rl = vim.api.nvim_buf_get_lines(rbuf, 0, -1, false)
-	return rl[1] == "dap> 1 + 2" and rl[2] == "3"
+	for i = 1, #rl - 1 do
+		if rl[i] == "dap> 1 + 2" and rl[i + 1] == "3" then
+			return true
+		end
+	end
+	return false
 end, 20)
 check(
 	repl_ok,

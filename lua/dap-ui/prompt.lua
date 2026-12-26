@@ -19,6 +19,78 @@ local HISTORY_MAX = M.HISTORY_MAX
 --- 每个字段 key 的历史值（UI 自身状态，可丢）。
 M.history = {}
 
+--- 需要跨会话持久化的历史 key（目前只有 eval）。
+M.persist_keys = { eval = true }
+
+local function history_file()
+	if type(vim) ~= "table" or not vim.fn or not vim.fn.stdpath or not vim.json then
+		return nil
+	end
+	if not (vim.fn.filereadable and vim.fn.readfile and vim.fn.writefile and vim.fn.mkdir) then
+		return nil
+	end
+	local ok, dir = pcall(vim.fn.stdpath, "state")
+	if not ok or type(dir) ~= "string" or dir == "" then
+		return nil
+	end
+	return dir .. "/dap-ui/history.json"
+end
+
+local function load_persisted_history()
+	local path = history_file()
+	if not path then
+		return
+	end
+	local ok, readable = pcall(vim.fn.filereadable, path)
+	if not ok or readable ~= 1 then
+		return
+	end
+	local ok_read, data = pcall(vim.fn.readfile, path)
+	if not ok_read or type(data) ~= "table" then
+		return
+	end
+	local ok_dec, decoded = pcall(vim.json.decode, table.concat(data, "\n"))
+	if not ok_dec or type(decoded) ~= "table" then
+		return
+	end
+	for key in pairs(M.persist_keys) do
+		local list = decoded[key]
+		if type(list) == "table" then
+			local clean = {}
+			for _, v in ipairs(list) do
+				if type(v) == "string" and v ~= "" and #clean < HISTORY_MAX then
+					clean[#clean + 1] = v
+				end
+			end
+			M.history[key] = clean
+		end
+	end
+end
+
+local function save_persisted_history()
+	local path = history_file()
+	if not path then
+		return
+	end
+	local out = {}
+	for key in pairs(M.persist_keys) do
+		if M.history[key] then
+			out[key] = M.history[key]
+		end
+	end
+	local ok_enc, encoded = pcall(vim.json.encode, out)
+	if not ok_enc then
+		return
+	end
+	local dir = path:match("^(.*)/[^/]+$")
+	if dir then
+		pcall(vim.fn.mkdir, dir, "p")
+	end
+	pcall(vim.fn.writefile, { encoded }, path)
+end
+
+load_persisted_history()
+
 function M.push_history(key, value)
 	if not key or value == nil or value == "" then
 		return
@@ -35,6 +107,9 @@ function M.push_history(key, value)
 		table.remove(h)
 	end
 	M.history[key] = h
+	if M.persist_keys[key] then
+		save_persisted_history()
+	end
 end
 
 function M.last_history(key)
@@ -49,7 +124,7 @@ end
 ---@return table[] rows { line, label, kind, field, value }
 --- 单行文本类（含 option/list）
 function M.is_text_kind(kind)
-	return kind == "text" or kind == "option" or kind == "list" or kind == nil
+	return kind == "text" or kind == "multiline" or kind == "option" or kind == "list" or kind == nil
 end
 
 function M.layout(fields)
@@ -103,6 +178,20 @@ function M.build_lines(fields, values)
 			end
 		elseif f.kind == "bool" then
 			table.insert(lines, v and "on" or "off")
+		elseif f.kind == "select" then
+			local chosen
+			for _, opt in ipairs(f.options or {}) do
+				if opt.value == v then
+					chosen = opt
+					break
+				end
+			end
+			chosen = chosen or (f.options or {})[1]
+			table.insert(lines, chosen and tostring(chosen.label or chosen.value) or "")
+		elseif f.kind == "multiline" then
+			for line in (tostring(v or "") .. "\n"):gmatch("(.-)\n") do
+				table.insert(lines, line)
+			end
 		else
 			table.insert(lines, tostring(v or ""))
 		end
@@ -135,6 +224,24 @@ function M.collect(fields, lines)
 			local l = (lines[idx] or ""):gsub("%s+$", "")
 			out[f.key] = l == "on" or l == "true" or l == "✔"
 			idx = idx + 1
+		elseif f.kind == "select" then
+			local l = lines[idx] or ""
+			local chosen
+			for _, opt in ipairs(f.options or {}) do
+				if tostring(opt.label or opt.value) == l then
+					chosen = opt
+					break
+				end
+			end
+			out[f.key] = chosen and chosen.value or l
+			idx = idx + 1
+		elseif f.kind == "multiline" then
+			local parts = {}
+			while lines[idx] ~= nil do
+				parts[#parts + 1] = lines[idx]
+				idx = idx + 1
+			end
+			out[f.key] = table.concat(parts, "\n")
 		else
 			out[f.key] = lines[idx] or ""
 			idx = idx + 1
@@ -418,6 +525,20 @@ function M.toggle_current()
 		vim.api.nvim_buf_set_lines(w.buf, row - 1, row, false, {
 			line:sub(1, #"✔ ") == "✔ " and "✗ " or "✔ ",
 		})
+	elseif kind == "select" then
+		local opts = w.field.options or {}
+		if #opts == 0 then
+			return
+		end
+		local idx = 1
+		for i, opt in ipairs(opts) do
+			if tostring(opt.label or opt.value) == line then
+				idx = i
+				break
+			end
+		end
+		local nxt = opts[(idx % #opts) + 1]
+		vim.api.nvim_buf_set_lines(w.buf, row - 1, row, false, { tostring(nxt.label or nxt.value) })
 	end
 end
 

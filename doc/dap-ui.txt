@@ -45,6 +45,7 @@ bindings. Plugin-buffer keys are local to its windows.
     hover = { enabled = true },
     viewer = { enabled = true, default = nil, presets = true, viewers = {} },
     terminal = { enabled = true },
+    repl = { auto_insert = true }, -- false：打开/聚焦/普通模式回车提交后不自动进入 insert
     features = {}, -- { viewer = false, disasm = false, memory = false, terminal = false }
     views = nil,   -- { disasm = bool, memory = bool } 或 false
   })
@@ -125,6 +126,8 @@ or prompt = { style = "boxes" } (legacy multi-float form).
   hover           { enabled, on_cursor_hold }
                   enabled = false also leaves K unmapped (LSP hover).
   terminal        { enabled, split, auto_close, keep_focus }
+  repl            { auto_insert }  -- false: do not enter insert automatically
+                  when opening/focusing REPL or submitting from normal mode
   viewer          { enabled, default, auto_unescape, keep, auto_close, mode, layout, position, size, width, height, border, split, external_terminal, presets, viewers }
                   enabled = false runs runInTerminal without opening a window.
   features        { [name] = false }  -- 可选功能开关：viewer/disasm/memory/terminal；
@@ -188,9 +191,30 @@ optional `visible(st, snap)`. `ctx = { core, model, panel, section }`.
 `require("dap-ui").streams.append(name, text)` show named text streams in a
 read-only window (RTT, peripheral logs...). Appends are batched.
 
-`require("dap-ui").hover()` evaluates the expression under the cursor and
-supports tree expansion, navigate into the float with `K`, close with
-`q`/`<Esc>`.
+`require("dap-ui").hover([expr], { context?, frame_id?, frame_label? })` evaluates the expression under the cursor
+(or the given expression) and shows a float with the current frame title,
+expression, value and expandable tree.  Inside the float `<CR>` expands,
+`y` copies the current line, `w` adds the expression to watches, a second
+`K` focuses the float, and `q`/`<Esc>` closes it.  `:DapCoreUI eval [expr]`
+uses the same float; with an explicit expression it evaluates immediately,
+while without an argument it opens a floating input prompt prefilled with
+the visual selection or expression under the cursor (empty if none).  The
+prompt evaluates with `context = "repl"` and supports multi-line input (`<CR>`
+inserts a newline in insert mode, `<C-s>` submits), frame selection (`Tab` to
+the Frame field, `<Space>` cycles stack frames), and a persistent `eval`
+history saved under `stdpath("state")/dap-ui/history.json` (`<Up>`/`<Down>`
+navigate it).  `<Esc>` cancels, and submitted results are shown in the hover
+float.
+
+`:DapCoreUI repl [expr]` opens the REPL section as an interactive Debug
+Console: adapter output, exceptions, eval results and input are kept in one
+buffer with a pinned `dap> ` input line, history, completion and the current
+frame shown in the winbar.  With `expr` the input line is prefilled but not
+submitted.  In normal mode the `dap> ` prefix of the input line is protected
+(not selectable or deletable); press `i`/`a`/`A`/`I`/`gI` to edit the input.
+`repl.auto_insert = false` keeps the REPL in normal mode after opening,
+focusing or submitting from normal mode.  The Console section remains a
+read-only output/log list.
 
 `require("dap-ui").register_feature(def)` registers an optional feature using
 the same contract as built-ins (`lua/dap-ui/feature.lua`):
